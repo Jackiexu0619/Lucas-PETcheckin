@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1477ef">
-<title>Lucas PET v0.5.13.5 AI 生词点释版</title>
+<title>Lucas PET v0.5.13.6 新词排期保障版</title>
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{--bg:#f5f7fb;--card:#fff;--ink:#172033;--muted:#6b7280;--line:#e5e9f2;--blue:#2563eb;--soft:#eaf2ff;--good:#198754;--warn:#b97900;--bad:#c0392b;--purple:#7c3aed}
@@ -507,7 +507,7 @@ const CLOUD_ENDPOINT_PREF_STORAGE='pet_checkin_cloud_endpoint_pref';
 const CLOUD_KEY_STORAGE='pet_checkin_cloud_recovery_key';
 const CLOUD_ENABLED_STORAGE='pet_checkin_cloud_enabled';
 const CLOUD_META_STORAGE='pet_checkin_cloud_meta';
-const APP_VERSION='0.5.13.5';
+const APP_VERSION='0.5.13.6';
 document.querySelector('.versionPill')?.replaceChildren('v'+APP_VERSION);
 let cloudTimer=null,cloudBusy=false,cloudQueued=false,cloudSuppressPush=false,cloudConflictState=null;
 const ROLLING_BACKUP_PREFIXES=[
@@ -1966,8 +1966,13 @@ refreshSmartPlan=function(dateKey=localDateKey()){
     selected.add(w.id);if(isFirst)p.firstLearning.push(dir+':'+w.id);slots--;return true
   }
   let due=v059DueWordTasks(dateKey),weak=due.filter(t=>t.w.mastery?.[t.dir]!=='mastered'),maint=due.filter(t=>t.w.mastery?.[t.dir]==='mastered');
-  for(const t of weak){if(!slots)break;addWordTask(t.w,t.dir,false)}
-  let first=v059FirstLearningTasks(dateKey);for(const t of first){if(!slots||firstSlots<=0)break;if(addWordTask(t.w,t.dir,true))firstSlots--}
+  let first=v059FirstLearningTasks(dateKey);
+  // 防止旧词到期量长期占满每日预算：有新词首次学习时，至少预留 4 个 Test 名额。
+  // 若旧词到期任务较少，剩余名额仍可用于更多首次学习（每日上限仍为 12）。
+  let firstReserve=Math.min(first.length,firstSlots,Math.min(4,slots));
+  let weakBudget=Math.max(0,slots-firstReserve),weakAdded=0;
+  for(const t of weak){if(!slots||weakAdded>=weakBudget)break;if(addWordTask(t.w,t.dir,false))weakAdded++}
+  for(const t of first){if(!slots||firstSlots<=0)break;if(addWordTask(t.w,t.dir,true))firstSlots--}
   for(const t of maint){if(!slots)break;addWordTask(t.w,t.dir,false)}
   if(slots>0){
     let testedS=testedStructureIdsOnDate(dateKey),extras=structureCandidates_v058_base(dateKey).filter(s=>!testedS.has(s.id)&&!blockedStruct.has(s.id)&&(!s.linkedWordId||!selected.has(s.linkedWordId)));
@@ -2425,7 +2430,11 @@ startTest=async function(){
     if(session.length&&!testCard.classList.contains('hidden')&&cur>=0)testSessionActive_v05102=true;
     return r
   }
-  if(pendingReviewCount()>0){alert('今天还有 '+pendingReviewCount()+' 个 Review 没完成。请先把 Review 红点清零，再开始正式 Test。');showSecById('review');return}
+  if(pendingReviewCount()>0){
+    // Review 仍优先；但有新词首次学习任务时，允许进入智能 Test，避免旧词积压造成新词无限期延期。
+    let p=refreshSmartPlan(localDateKey()),firstPending=(p.firstLearning||[]).length>0;
+    if(!firstPending){alert('今天还有 '+pendingReviewCount()+' 个 Review 待完成。请先完成 Review；如果有新词首次测试任务，系统会允许继续安排。');showSecById('review');return}
+  }
   if(cloudIsEnabled()&&navigator.onLine){
     let ok=await cloudSmartSync(false);
     if(!ok&&cloudConflictState){alert('检测到多设备同步冲突。请先到“数据”页处理后再开始今日智能测试。');return}
