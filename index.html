@@ -1993,15 +1993,7 @@ smartPlanSummary=function(dateKey=localDateKey()){
 // Review 未完成时，智能 Test 直接引导回 Review。
 const startTest_v059_base=startTest;
 startTest=async function(){
-  if(testSource?.value==='smart'&&pendingReviewCount()>0){
-    // Review 仍然优先，但不能让尚未完成首次学习的新词被旧词复习积压无限期阻塞。
-    let dateKey=localDateKey(),p=refreshSmartPlan(dateKey),dir=mode?.value||'e2z';
-    let firstPending=(p.firstLearning||[]).some(k=>{
-      let i=k.indexOf(':'),d=k.slice(0,i),id=k.slice(i+1);
-      return d===dir&&!testedIdsOnDate(dateKey,dir).has(id);
-    });
-    if(!firstPending){alert('今天还有 '+pendingReviewCount()+' 个 Review 待完成。请先完成 Review；如果今日有新词首次测试任务，系统会允许继续安排，不再被旧词积压挡住。');showSecById('review');return}
-  }
+  if(testSource?.value==='smart'&&pendingReviewCount()>0){alert('今天还有 '+pendingReviewCount()+' 个 Review 没完成。v0.5.10 先复习、再测试；请先把 Review 红点清零。');showSecById('review');return}
   return startTest_v059_base()
 };
 
@@ -2438,7 +2430,11 @@ startTest=async function(){
     if(session.length&&!testCard.classList.contains('hidden')&&cur>=0)testSessionActive_v05102=true;
     return r
   }
-  if(pendingReviewCount()>0){alert('今天还有 '+pendingReviewCount()+' 个 Review 没完成。请先把 Review 红点清零，再开始正式 Test。');showSecById('review');return}
+  if(pendingReviewCount()>0){
+    // Review 仍优先；但有新词首次学习任务时，允许进入智能 Test，避免旧词积压造成新词无限期延期。
+    let p=refreshSmartPlan(localDateKey()),firstPending=(p.firstLearning||[]).length>0;
+    if(!firstPending){alert('今天还有 '+pendingReviewCount()+' 个 Review 待完成。请先完成 Review；如果有新词首次测试任务，系统会允许继续安排。');showSecById('review');return}
+  }
   if(cloudIsEnabled()&&navigator.onLine){
     let ok=await cloudSmartSync(false);
     if(!ok&&cloudConflictState){alert('检测到多设备同步冲突。请先到“数据”页处理后再开始今日智能测试。');return}
