@@ -82,6 +82,32 @@ async function restoreMissingUserPhrases(profileId: string, current: any) {
   return newer;
 }
 
+// A normal device upload must never remove cloud records by omission.
+// Explicit, hash-bound deletions are supported by the updated client.
+function unexpectedDrops(current: any, incoming: any, confirmed: any) {
+  const drops: Record<string, string[]> = {};
+  for (const key of ["words", "structures", "tests"]) {
+    const previous = current?.[key];
+    if (!Array.isArray(previous)) continue;
+    const next = incoming?.[key];
+    const allowed = new Set(Array.isArray(confirmed?.[key]) ? confirmed[key] : []);
+    const present = new Set(Array.isArray(next) ? next.map((item: any) => item?.id) : []);
+    const missing = previous.filter((item: any) => typeof item?.id === "string" &&
+      !present.has(item.id) && !allowed.has(item.id)).map((item: any) => item.id);
+    if (missing.length) drops[key] = missing;
+  }
+  return drops;
+}
+
+const stateFields = "schema_version,app_version,payload,payload_hash,source_device,updated_at";
+
+async function currentState(profileId: string) {
+  const { data, error } = await sb.from("pet_current_state").select(stateFields)
+    .eq("profile_id", profileId).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -113,7 +139,12 @@ Deno.serve(async (req) => {
         source_device: body.source_device ? String(body.source_device) : null,
         updated_at: now,
       };
-      const { error: upErr } = await sb.from("pet_current_state").upsert(state, { onConflict: "profile_id" });
+      const existing = await currentState(profileId);
+      if (existing) {
+        if (existing.payload_hash === hash) return json({ ok: true, profile_id: profileId, synced_at: existing.updated_at, payload_hash: hash });
+        return json({ ok: false, error: "sync_conflict", conflict: true, state: existing }, 409);
+      }
+      const { error: upErr } = await sb.from("pet_current_state").insert(state);
       if (upErr) throw upErr;
       const { error: snapErr } = await sb.from("pet_snapshots").insert({
         profile_id: profileId,
@@ -148,7 +179,7 @@ Deno.serve(async (req) => {
       const { data: current, error: curErr } = await sb.from("pet_current_state").select("schema_version,app_version,payload,payload_hash,source_device,updated_at").eq("profile_id", profileId).maybeSingle();
       if (curErr) throw curErr;
 
-      if (current && expectedHash && current.payload_hash !== expectedHash && current.payload_hash !== hash) {
+      if (current && current.payload_hash !== hash && current.payload_hash !== expectedHash) {
         return json({ ok: false, error: "sync_conflict", conflict: true, state: current }, 409);
       }
 
@@ -159,24 +190,30 @@ Deno.serve(async (req) => {
       }
 
       if (current) {
+        const drops = unexpectedDrops(current.payload, payload, body.confirmed_deletions);
+        if (Object.keys(drops).length) {
+          return json({ ok: false, error: "sync_conflict", conflict: true, reason: "record_loss_prevented", dropped: drops, state: current }, 409);
+        }
         const dayStart = new Date();
         dayStart.setUTCHours(0, 0, 0, 0);
-        const { count } = await sb.from("pet_snapshots")
+        const { count, error: countError } = await sb.from("pet_snapshots")
           .select("id", { count: "exact", head: true })
           .eq("profile_id", profileId)
           .eq("snapshot_type", "daily")
           .gte("created_at", dayStart.toISOString());
-        if (!count) {
-          await sb.from("pet_snapshots").insert({
+        if (countError) throw countError;
+        if (!count || Object.values(body.confirmed_deletions || {}).some((v) => Array.isArray(v) && v.length)) {
+          const { error: snapshotError } = await sb.from("pet_snapshots").insert({
             profile_id: profileId,
-            snapshot_type: "daily",
-            label: "Daily automatic snapshot",
+            snapshot_type: Object.values(body.confirmed_deletions || {}).some((v) => Array.isArray(v) && v.length) ? "manual" : "daily",
+            label: Object.values(body.confirmed_deletions || {}).some((v) => Array.isArray(v) && v.length) ? "Before confirmed deletion" : "Daily automatic snapshot",
             schema_version: current.schema_version,
             app_version: current.app_version,
             payload: current.payload,
             payload_hash: current.payload_hash,
             source_device: current.source_device,
           });
+          if (snapshotError) throw snapshotError;
         }
       }
 
@@ -190,8 +227,16 @@ Deno.serve(async (req) => {
         source_device: body.source_device ? String(body.source_device) : null,
         updated_at: now,
       };
-      const { error } = await sb.from("pet_current_state").upsert(state, { onConflict: "profile_id" });
-      if (error) throw error;
+      if (current) {
+        const { data: updated, error } = await sb.from("pet_current_state")
+          .update(state).eq("profile_id", profileId).eq("payload_hash", current.payload_hash)
+          .select("payload_hash").maybeSingle();
+        if (error) throw error;
+        if (!updated) return json({ ok: false, error: "sync_conflict", conflict: true, state: await currentState(profileId) }, 409);
+      } else {
+        const { error } = await sb.from("pet_current_state").insert(state);
+        if (error) throw error;
+      }
       await sb.from("pet_profiles").update({ last_sync_at: now }).eq("id", profileId);
       return json({ ok: true, synced_at: now, payload_hash: hash });
     }
