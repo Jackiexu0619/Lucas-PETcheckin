@@ -1,4 +1,4 @@
-const CACHE='lucas-pet-v0.5.13.7-sync-guard-r13';
+const CACHE='lucas-pet-v0.5.13.8-catchup-r14';
 const ASSETS=['./index.html','./manifest.webmanifest'];
 self.addEventListener('install',e=>{
   self.skipWaiting();

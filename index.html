@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1477ef">
-<title>Lucas PET v0.5.13.7 云端数据防丢失版</title>
+<title>Lucas PET v0.5.13.8 21天词汇积压消化版</title>
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{--bg:#f5f7fb;--card:#fff;--ink:#172033;--muted:#6b7280;--line:#e5e9f2;--blue:#2563eb;--soft:#eaf2ff;--good:#198754;--warn:#b97900;--bad:#c0392b;--purple:#7c3aed}
@@ -507,7 +507,7 @@ const CLOUD_ENDPOINT_PREF_STORAGE='pet_checkin_cloud_endpoint_pref';
 const CLOUD_KEY_STORAGE='pet_checkin_cloud_recovery_key';
 const CLOUD_ENABLED_STORAGE='pet_checkin_cloud_enabled';
 const CLOUD_META_STORAGE='pet_checkin_cloud_meta';
-const APP_VERSION='0.5.13.7';
+const APP_VERSION='0.5.13.8';
 document.querySelector('.versionPill')?.replaceChildren('v'+APP_VERSION);
 let cloudTimer=null,cloudBusy=false,cloudQueued=false,cloudSuppressPush=false,cloudConflictState=null;
 const ROLLING_BACKUP_PREFIXES=[
@@ -3213,11 +3213,154 @@ schoolClearForm();
 const skillDateInput=document.getElementById('skillDate');if(skillDateInput)skillDateInput.value=localDateKey();
 /* end 教材学习记录 */
 
+/* ===== v0.5.13.8 21-day vocabulary catch-up: 2026-12-24 through 2027-01-13 =====
+   Temporary quotas only. Never rewrite mastery, dates, history, or sync state. */
+const CATCHUP_START='2026-12-24', CATCHUP_END='2027-01-13';
+const CATCHUP_REVIEW={fresh:4,weak:8,maintenance:8};
+const CATCHUP_TEST={first:8,second:4,weak:6,maintenance:2};
+function catchupActive(dateKey=localDateKey()){return dateKey>=CATCHUP_START&&dateKey<=CATCHUP_END}
+function catchupMastered(w){return w.mastery?.e2z==='mastered'&&w.mastery?.z2e==='mastered'}
+function catchupReviewGroup(w,dateKey){
+  return w.introSeenDate===dateKey||(!w.introSeenDate&&!hasBeenTested(w,'e2z')&&!hasBeenTested(w,'z2e'))?'fresh':catchupMastered(w)?'maintenance':'weak'
+}
+function catchupReviewDone(dateKey){
+  let counts={fresh:0,weak:0,maintenance:0};
+  for(const w of state.words)if(v059WordReviewedToday(w,dateKey))counts[catchupReviewGroup(w,dateKey)]++;
+  return counts
+}
+function catchupTestDone(dateKey){
+  let counts={first:0,second:0,weak:0,maintenance:0};
+  for(const t of state.tests){
+    if(!Number.isFinite(+t.ts)||localDateKey(new Date(+t.ts))!==dateKey)continue;
+    if(Object.prototype.hasOwnProperty.call(counts,t.catchupCategory)){counts[t.catchupCategory]++;continue}
+    // Manual/legacy records: classify using real pre-day directional evidence.
+    let s=t.itemType==='structure'?structureById(t.structureId):null;
+    let w=wordById(s?.replaceE2Z?s.linkedWordId:t.wordId),dir=s?.replaceE2Z?'e2z':t.mode;
+    if(!w||!['e2z','z2e'].includes(dir))continue;
+    let prior=['e2z','z2e'].filter(d=>[
+      ...((w.history||[]).filter(h=>h.mode===d).map(h=>+h.ts||0)),+w.review?.[d]?.lastTs||0
+    ].some(ts=>ts>0&&localDateKey(new Date(ts))<dateKey));
+    let category=prior.length===0?'first':prior.length===1&&!prior.includes(dir)?'second':catchupMastered(w)?'maintenance':'weak';
+    counts[category]++
+  }
+  return counts
+}
+function catchupFirstOrder(a,b){return String(a.w.introSeenDate||a.w.addedDate||'').localeCompare(String(b.w.introSeenDate||b.w.addedDate||''))||(+a.w.createdAt||0)-(+b.w.createdAt||0)||String(a.w.en).localeCompare(String(b.w.en))}
+function catchupSecondReady(w,dateKey){
+  let e=+w.review?.e2z?.lastTs||0,z=+w.review?.z2e?.lastTs||0;
+  if(!e&&z)return (+w.review?.e2z?.due||0)<=tsForDateKey(dateKey,true)&&localDateKey(new Date(z))<dateKey;
+  if(e&&!z)return (+w.review?.z2e?.due||0)<=tsForDateKey(dateKey,true)&&localDateKey(new Date(e))<dateKey;
+  return false
+}
+function catchupReservedSecond(dateKey){
+  let done=catchupTestDone(dateKey),left=Math.min(testRemainingBudget(dateKey),Math.max(0,CATCHUP_TEST.second-done.second));
+  let tested=testedWordIdsOnDate(dateKey);
+  return new Set(state.words.filter(w=>!tested.has(w.id)&&!v059WordReviewedToday(w,dateKey)&&!isGraduatedWord(w)&&catchupSecondReady(w,dateKey))
+    .map(w=>({w})).sort(catchupFirstOrder).slice(0,left).map(x=>x.w.id))
+}
+const catchupOldReviewLimit=reviewDailyLimit;
+reviewDailyLimit=function(dateKey=localDateKey()){
+  return catchupActive(dateKey)?20+reviewExtraToday(dateKey):catchupOldReviewLimit(dateKey)
+};
+const catchupOldReviewQueue=reviewQueueWordsForDay;
+function catchupReviewPool(dateKey,now){
+  let reserved=catchupReservedSecond(dateKey);
+  return v059AllReviewCandidates(now).filter(w=>!reserved.has(w.id))
+}
+reviewQueueWordsForDay=function(dateKey=localDateKey(),now=Date.now()){
+  if(!catchupActive(dateKey))return catchupOldReviewQueue(dateKey,now);
+  let pool=catchupReviewPool(dateKey,now),done=catchupReviewDone(dateKey),slots=reviewSlotsLeft(dateKey),chosen=[],used=new Set();
+  let fresh=pool.filter(w=>catchupReviewGroup(w,dateKey)==='fresh').sort((a,b)=>(+a.review?.e2z?.due||0)-(+b.review?.e2z?.due||0)||String(a.addedDate||'').localeCompare(String(b.addedDate||''))||String(a.en).localeCompare(String(b.en)));
+  let buckets={fresh,weak:pool.filter(w=>catchupReviewGroup(w,dateKey)==='weak'),maintenance:pool.filter(w=>catchupReviewGroup(w,dateKey)==='maintenance')};
+  function take(list,n){for(const w of list){if(chosen.length>=slots||n<=0)break;if(!used.has(w.id)){chosen.push(w);used.add(w.id);n--}}}
+  for(const k of ['fresh','weak','maintenance'])take(buckets[k],Math.max(0,CATCHUP_REVIEW[k]-done[k]));
+  // Unused quotas go first to weak, then maintenance; new words may fill true spare slots.
+  for(const k of ['weak','maintenance','fresh'])take(buckets[k],slots-chosen.length);
+  return chosen
+};
+const catchupOldBacklog=reviewBacklogCount;
+reviewBacklogCount=function(now=Date.now()){
+  let dateKey=localDateKey(new Date(now));
+  return catchupActive(dateKey)?Math.max(0,catchupReviewPool(dateKey,now).length-reviewQueueWordsForDay(dateKey,now).length):catchupOldBacklog(now)
+};
+const catchupOldFirstTasks=v059FirstLearningTasks;
+v059FirstLearningTasks=function(dateKey=localDateKey()){
+  let a=catchupOldFirstTasks(dateKey);
+  return catchupActive(dateKey)?a.filter(t=>{
+    let e=hasBeenTested(t.w,'e2z'),z=hasBeenTested(t.w,'z2e');
+    return !e&&!z||catchupSecondReady(t.w,dateKey)
+  }):a
+};
+const catchupOldSmartPlan=refreshSmartPlan;
+refreshSmartPlan=function(dateKey=localDateKey()){
+  if(!catchupActive(dateKey))return catchupOldSmartPlan(dateKey);
+  let slots=testRemainingBudget(dateKey),done=catchupTestDone(dateKey);
+  let p={e2z:[],z2e:[],structures:[],firstLearning:[],catchupCategories:{},generatedAt:Date.now()};
+  state.smartPlans[dateKey]=p;
+  if(slots<=0)return p;
+  let blocked=reviewBlockedWordIdsForTest(dateKey,tsForDateKey(dateKey,false));
+  let selected=new Set([...testedWordIdsOnDate(dateKey),...blocked]),blockedStruct=new Set();
+  let firstTasks=v059FirstLearningTasks(dateKey).sort(catchupFirstOrder);
+  let first=firstTasks.filter(t=>!hasBeenTested(t.w,'e2z')&&!hasBeenTested(t.w,'z2e'));
+  let second=firstTasks.filter(t=>hasBeenTested(t.w,'e2z')||hasBeenTested(t.w,'z2e'));
+  let due=v059DueWordTasks(dateKey),weak=due.filter(t=>!catchupMastered(t.w)),maintenance=due.filter(t=>catchupMastered(t.w));
+  let firstUsed=done.first+done.second;
+  function add(t,k){
+    if(!slots||selected.has(t.w.id)||isGraduatedWord(t.w))return false;
+    if((k==='first'||k==='second')&&firstUsed>=V057_FIRST_LEARNING_LIMIT)return false;
+    // First and second direction tests must be the word itself; linked collocations
+    // remain valid replacements for already-tested maintenance/weak directions.
+    let rep=k!=='first'&&k!=='second'&&t.dir==='e2z'?replacementStructureForWord(t.w,dateKey,blockedStruct):null;
+    if(rep&&(!rep.linkedWordId||!selected.has(rep.linkedWordId))){
+      p.structures.push(rep.id);blockedStruct.add(rep.id);p.catchupCategories['structure:'+rep.id]=k
+    }else{p[t.dir].push(t.w.id);p.catchupCategories[t.dir+':'+t.w.id]=k}
+    if(k==='first'||k==='second'){p.firstLearning.push(t.dir+':'+t.w.id);firstUsed++}
+    selected.add(t.w.id);slots--;return true
+  }
+  function take(list,k,n){for(const t of list){if(!slots||n<=0)break;if(add(t,k))n--}}
+  let lists={first,second,weak,maintenance};
+  for(const k of ['first','second','weak','maintenance'])take(lists[k],k,Math.max(0,CATCHUP_TEST[k]-done[k]));
+  for(const k of ['first','second','weak','maintenance'])take(lists[k],k,slots);
+  if(slots>0){
+    let testedS=testedStructureIdsOnDate(dateKey),extras=structureCandidates_v058_base(dateKey).filter(s=>!testedS.has(s.id)&&!blockedStruct.has(s.id)&&(!s.linkedWordId||!selected.has(s.linkedWordId)));
+    extras.sort((a,b)=>structureRank(a)-structureRank(b));
+    while(slots>0&&extras.length){let s=extras.shift();if(s.linkedWordId&&selected.has(s.linkedWordId))continue;p.structures.push(s.id);blockedStruct.add(s.id);if(s.linkedWordId)selected.add(s.linkedWordId);p.catchupCategories['structure:'+s.id]='maintenance';slots--}
+  }
+  return p
+};
+// Attach category when a genuine smart-test item is answered, for durable reporting
+// and exact quota accounting after reload / partial sessions.
+const catchupOldSessionItems=v05102SmartSessionItems;
+v05102SmartSessionItems=function(){
+  let items=catchupOldSessionItems(),dateKey=localDateKey();
+  if(!catchupActive(dateKey))return items;
+  let cats=state.smartPlans[dateKey]?.catchupCategories||{};
+  return items.map(item=>({...item,_catchupCategory:cats[item.itemType==='structure'?'structure:'+item.structureId:item._testMode+':'+item.wordId]}))
+};
+const catchupOldCommitRecord=commitRecord;
+commitRecord=function(rec){
+  let item=session?.[cur];
+  if(catchupActive(localDateKey(new Date(rec.ts||Date.now())))&&item?._catchupCategory&&
+    (rec.itemType==='structure'?rec.structureId===item.structureId:rec.wordId===item.wordId&&rec.mode===item._testMode)){
+    rec.catchupCategory=item._catchupCategory
+  }
+  return catchupOldCommitRecord(rec)
+};
+function catchupStatusHtml(dateKey=localDateKey()){
+  let r=catchupReviewDone(dateKey),t=catchupTestDone(dateKey);
+  return '<div class="notice" style="margin-top:8px"><b>21天积压消化计划</b>（12/24–1/13）<br>Review：新词 '+r.fresh+'/4 · 薄弱 '+r.weak+'/8 · 维护 '+r.maintenance+'/8<br>Test：首测 '+t.first+'/8 · 补方向 '+t.second+'/4 · 薄弱 '+t.weak+'/6 · 维护 '+t.maintenance+'/2<br><span class="small">同词当天不重复复习和测试；类别不足时把空余名额给其他到期词。</span></div>'
+}
+const catchupOldRenderHome=renderHome;
+renderHome=function(){catchupOldRenderHome();if(catchupActive())document.getElementById('reviewPreview')?.insertAdjacentHTML('beforeend',catchupStatusHtml())};
+const catchupOldRenderReview=renderReview;
+renderReview=function(){catchupOldRenderReview();if(catchupActive())document.getElementById('reviewClearSummary')?.insertAdjacentHTML('beforeend',catchupStatusHtml())};
+/* ===== end catch-up ===== */
+
 renderAll();
 document.querySelectorAll('.app>.section').forEach(x=>{let on=x.id==='home';x.hidden=!on;x.classList.toggle('active',on)});
 if(cloudIsEnabled())setTimeout(()=>cloudSmartSync(false),600);
 if(bootRecoveryReport&& !sessionStorage.getItem('pet031_recovery_notice')){sessionStorage.setItem('pet031_recovery_notice','1');let r=bootRecoveryReport;setTimeout(()=>alert(r.fallback?'检测到旧数据迁移异常，已优先从升级前快照恢复，并保留异常原始数据副本。请到“词汇”和“记录”页核对。':`已自动检查升级前快照并补回缺失数据：${r.words||0} 个词、${r.tests||0} 条测试记录、${r.plans||0} 个清单项目。`),150)}
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./service-worker.js?v=lucas-pet-0.5.13.7-sync-guard-r13',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./service-worker.js?v=lucas-pet-0.5.13.8-catchup-r14',{updateViaCache:'none'}).catch(()=>{});
 </script>
 <script>
 (() => {
