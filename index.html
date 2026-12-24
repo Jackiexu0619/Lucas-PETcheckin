@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1477ef">
-<title>Lucas PET v0.5.13.8 21天词汇积压消化版</title>
+<title>Lucas PET v0.5.13.9 云端采用修复版</title>
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{--bg:#f5f7fb;--card:#fff;--ink:#172033;--muted:#6b7280;--line:#e5e9f2;--blue:#2563eb;--soft:#eaf2ff;--good:#198754;--warn:#b97900;--bad:#c0392b;--purple:#7c3aed}
@@ -469,7 +469,7 @@ body{background:
 <div class="gap"></div><div class="row"><button id="cloudPreUpgradeBtn" class="gray hidden" onclick="createCloudSnapshot('pre_upgrade','Pre-upgrade snapshot')">建立云端升级前快照</button><button id="cloudHistoryBtn" class="gray hidden" onclick="loadCloudSnapshots()">查看云端历史</button></div>
 <div id="cloudSnapshots" class="hidden"><div class="gap"></div><div class="small"><b>云端历史版本</b></div><div id="cloudSnapshotList"></div></div><div id="cloudConflict" class="cloudConflict hidden"><b>检测到多设备同步冲突</b><div id="cloudConflictText" class="small" style="color:#991b1b;margin-top:5px"></div><div class="row"><button class="good" onclick="resolveConflictUseCloud()">采用云端版本</button><button class="bad" onclick="resolveConflictUseLocal()">保留本机并覆盖云端</button><button class="gray" onclick="dismissCloudConflict()">稍后处理</button></div></div>
 <div class="small" style="margin-top:8px">本地仍可离线使用；打开软件、恢复到前台或网络恢复时会先检查云端。云端更新且本机未改时自动拉取；本机更新且云端未改时自动上传；两边都改过则暂停并让家长选择，绝不静默覆盖。同步前的时间戳本机安全快照自动只保留最近 2 份，避免浏览器存储空间被历史快照占满。</div></div>
-<div class="gap"></div><div class="card"><h2>备份与迁移</h2><div id="backupInfo" class="small"></div><div class="gap"></div><div class="row"><button class="soft" onclick="exportData()">导出当前 JSON</button><button class="gray" onclick="document.getElementById('importFile').click()">导入 JSON</button></div><div class="gap"></div><button id="preBackupBtn" class="purple wide" onclick="exportPreUpgradeBackup()">导出升级前本机快照</button><div class="gap"></div><button id="recoverPreBtn" class="good wide" onclick="recoverMissingFromSnapshot(true)">从升级前快照恢复缺失数据（合并）</button><input id="importFile" class="hidden" type="file" accept=".json,application/json" onchange="importData(event)"><hr><button class="bad" onclick="resetAll()">清空所有训练记录</button></div>
+<div class="gap"></div><div class="card"><h2>备份与迁移</h2><div id="backupInfo" class="small"></div><div class="gap"></div><div class="row"><button class="soft" onclick="exportData()">导出当前 JSON</button><button class="gray" onclick="document.getElementById('importFile').click()">导入 JSON</button></div><div class="gap"></div><button class="soft wide" onclick="exportCloudAdoptionBackup()">导出采用云端前本机快照</button><div class="gap"></div><button id="preBackupBtn" class="purple wide" onclick="exportPreUpgradeBackup()">导出升级前本机快照</button><div class="gap"></div><button id="recoverPreBtn" class="good wide" onclick="recoverMissingFromSnapshot(true)">从升级前快照恢复缺失数据（合并）</button><input id="importFile" class="hidden" type="file" accept=".json,application/json" onchange="importData(event)"><hr><button class="bad" onclick="resetAll()">清空所有训练记录</button></div>
 </section>
 </div>
 <nav class="nav">
@@ -507,7 +507,7 @@ const CLOUD_ENDPOINT_PREF_STORAGE='pet_checkin_cloud_endpoint_pref';
 const CLOUD_KEY_STORAGE='pet_checkin_cloud_recovery_key';
 const CLOUD_ENABLED_STORAGE='pet_checkin_cloud_enabled';
 const CLOUD_META_STORAGE='pet_checkin_cloud_meta';
-const APP_VERSION='0.5.13.8';
+const APP_VERSION='0.5.13.9';
 document.querySelector('.versionPill')?.replaceChildren('v'+APP_VERSION);
 let cloudTimer=null,cloudBusy=false,cloudQueued=false,cloudSuppressPush=false,cloudConflictState=null;
 const ROLLING_BACKUP_PREFIXES=[
@@ -619,7 +619,93 @@ async function applyRemoteState(remote,label='已自动采用云端最新数据'
 function showCloudConflict(remote,reason='检测到云端和本机都发生了变化。'){cloudConflictState=remote;let box=document.getElementById('cloudConflict'),txt=document.getElementById('cloudConflictText');if(box)box.classList.remove('hidden');if(txt){let cw=remote?.payload?.words?.length??'—',ct=remote?.payload?.tests?.length??'—',lw=state.words?.length||0,lt=state.tests?.length||0;txt.textContent=`${reason} 云端：${cw} 个词 / ${ct} 条记录（${remote?.updated_at?new Date(remote.updated_at).toLocaleString():'时间未知'}）；本机：${lw} 个词 / ${lt} 条记录。自动同步已暂停，请选择保留哪一边。`}setCloudStatus('bad','同步冲突：已暂停自动覆盖')}
 function hideCloudConflict(){cloudConflictState=null;document.getElementById('cloudConflict')?.classList.add('hidden')}
 function dismissCloudConflict(){document.getElementById('cloudConflict')?.classList.add('hidden');setCloudStatus('bad','同步冲突尚未处理；本机数据仍安全保留')}
-async function resolveConflictUseCloud(){let r=cloudConflictState;if(!r)return alert('当前没有待处理的同步冲突。');if(!confirm('确定采用云端版本吗？当前本机数据会先自动保存一份本机快照，再替换为云端版本。'))return;await applyRemoteState(r,'已采用云端版本')}
+// v0.5.13.9: manual cloud adoption must not fail silently or require two full
+// payloads in the small localStorage quota. Keep a verified, exportable local
+// copy in IndexedDB, preserving the existing synchronous backup as fallback.
+function openCloudAdoptionBackupDb(){
+  return new Promise((resolve,reject)=>{
+    if(!window.indexedDB){reject(new Error('本机不支持 IndexedDB'));return}
+    let done=false,req;
+    const timer=setTimeout(()=>{done=true;reject(new Error('本机备份数据库打开超时'))},8000);
+    function fail(e){if(done)return;done=true;clearTimeout(timer);reject(e)}
+    try{req=indexedDB.open('wordloop-cloud-adoption-backups-v1',1)}catch(e){fail(e);return}
+    req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('snapshots'))req.result.createObjectStore('snapshots')};
+    req.onerror=()=>fail(req.error||new Error('本机备份数据库打开失败'));
+    req.onblocked=()=>fail(new Error('本机备份数据库暂不可用'));
+    req.onsuccess=()=>{if(done){req.result.close();return}done=true;clearTimeout(timer);resolve(req.result)};
+  });
+}
+function readCloudAdoptionBackup(db,key){
+  return new Promise((resolve,reject)=>{
+    let tx=db.transaction('snapshots','readonly'),req=tx.objectStore('snapshots').get(key),value;
+    req.onsuccess=()=>{value=req.result};
+    tx.oncomplete=()=>resolve(value);
+    tx.onerror=tx.onabort=()=>reject(tx.error||req.error||new Error('本机备份读取失败'));
+  });
+}
+async function saveCloudAdoptionBackup(payload){
+  const body=JSON.stringify(payload),record={body,createdAt:new Date().toISOString()};
+  let db;
+  try{
+    db=await openCloudAdoptionBackupDb();
+    await new Promise((resolve,reject)=>{
+      let tx=db.transaction('snapshots','readwrite'),store=tx.objectStore('snapshots'),get=store.get('latest');
+      let timer=setTimeout(()=>{try{tx.abort()}catch(_){}reject(new Error('本机备份写入超时'))},8000);
+      get.onsuccess=()=>{if(get.result)store.put(get.result,'previous');store.put(record,'latest')};
+      tx.oncomplete=()=>{clearTimeout(timer);resolve()};
+      tx.onerror=tx.onabort=()=>{clearTimeout(timer);reject(tx.error||new Error('本机备份写入失败'))};
+    });
+    const verified=await readCloudAdoptionBackup(db,'latest');
+    if(verified?.body!==body)throw new Error('本机备份验证失败');
+    return {storage:'indexedDB',body};
+  }catch(e){
+    requireLocalSafetyBackup('pet_checkin_v1_backup_pre_cloud_autopull_',body);
+    return {storage:'localStorage',body};
+  }finally{if(db)db.close()}
+}
+async function exportCloudAdoptionBackup(){
+  let db,record;
+  try{db=await openCloudAdoptionBackupDb();record=await readCloudAdoptionBackup(db,'latest')}catch(_){}finally{if(db)db.close()}
+  try{
+    const local=rollingBackupKeys().find(x=>x.key.startsWith('pet_checkin_v1_backup_pre_cloud_autopull_'));
+    if(local&&(!record?.body||local.ts>Date.parse(record.createdAt||'')))record={body:localStorage.getItem(local.key),createdAt:new Date(local.ts).toISOString()};
+
+    if(!record?.body)return alert('暂时没有可导出的采用云端前本机快照。');
+    downloadJson(JSON.parse(record.body),'WordLoop_采用云端前本机快照_'+new Date().toISOString().slice(0,10)+'.json');
+  }catch(e){alert('导出本机快照失败：'+e.message)}
+}
+async function resolveConflictUseCloud(){
+  const r=cloudConflictState;
+  if(!r?.payload)return alert('当前没有待处理的同步冲突。');
+  if(!confirm('确定采用云端版本吗？当前本机数据会先自动保存一份本机快照，再替换为云端版本。'))return;
+  if(cloudBusy){alert('正在检查同步，请稍等几秒再点击采用云端版本。');return}
+  cloudBusy=true;cloudSuppressPush=true;
+  let committed=false;
+  try{
+    setCloudStatus('pending','正在保存本机安全快照…');
+    const before=JSON.stringify(state),oldStored=localStorage.getItem(KEY);
+    await saveCloudAdoptionBackup(state);
+    if(JSON.stringify(state)!==before||cloudConflictState!==r)throw new Error('备份期间本机或云端状态发生变化，请重新检查后再试。');
+    const incoming=migrateState(cloneJson(r.payload)),incomingBody=JSON.stringify(incoming);
+    // localStorage.setItem is atomic: keep in-memory state untouched until the
+    // new payload and sync metadata both persist. No cloud push is performed.
+    localStorage.setItem(KEY,incomingBody);
+    try{saveCloudMeta({last_sync:r.updated_at,last_hash:r.payload_hash,local_dirty:false,local_changed_at:null,deletion_intent:null})}
+    catch(e){
+      if(oldStored===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,oldStored);
+      throw e;
+    }
+    state=incoming;committed=true;hideCloudConflict();renderAll();
+    setCloudStatus('ok','已采用云端版本 · '+new Date(r.updated_at).toLocaleString());
+  }catch(e){
+    const message=committed?'已保存云端版本，但页面刷新失败，请重新打开 WordLoop。':isQuotaError(e)?'本机储存空间不足，未完成采用云端版本。请保留本机 JSON 与恢复码，勿覆盖云端。':'未完成采用云端版本：'+(e?.message||'未知错误');
+    setCloudStatus('bad',message);
+    alert(message);
+  }finally{
+    cloudSuppressPush=false;cloudBusy=false;
+    if(cloudQueued){cloudQueued=false;setTimeout(()=>cloudSmartSync(false),250)}
+  }
+}
 async function resolveConflictUseLocal(){let r=cloudConflictState;if(!r)return alert('当前没有待处理的同步冲突。');if(!confirm('确定保留本机版本并覆盖云端吗？云端当前版本会先自动留存历史快照。'))return;return cloudPush(true,r.payload_hash)}
 /* v0.5.11.5: conservatively merge append-only, non-overlapping cloud/local records.
    Conflicting edits, deletions, or settings always require manual resolution. */
@@ -3360,7 +3446,7 @@ renderAll();
 document.querySelectorAll('.app>.section').forEach(x=>{let on=x.id==='home';x.hidden=!on;x.classList.toggle('active',on)});
 if(cloudIsEnabled())setTimeout(()=>cloudSmartSync(false),600);
 if(bootRecoveryReport&& !sessionStorage.getItem('pet031_recovery_notice')){sessionStorage.setItem('pet031_recovery_notice','1');let r=bootRecoveryReport;setTimeout(()=>alert(r.fallback?'检测到旧数据迁移异常，已优先从升级前快照恢复，并保留异常原始数据副本。请到“词汇”和“记录”页核对。':`已自动检查升级前快照并补回缺失数据：${r.words||0} 个词、${r.tests||0} 条测试记录、${r.plans||0} 个清单项目。`),150)}
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./service-worker.js?v=lucas-pet-0.5.13.8-catchup-r14',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./service-worker.js?v=lucas-pet-0.5.13.9-sync-r15',{updateViaCache:'none'}).catch(()=>{});
 </script>
 <script>
 (() => {
