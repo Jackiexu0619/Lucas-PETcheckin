@@ -285,12 +285,33 @@ body{background:
     <span class="versionPill">v0.5.13.5</span>
   </div>
 
-  <button type="button" style="width:100%;margin:0 0 12px;text-align:left" onclick="openNce()">新概念英语　·　四册点读与学习笔记　›</button>
+  <button type="button" style="width:100%;margin:0 0 12px;text-align:left" id="nceEntry" onclick="openNce()">新概念英语　·　四册点读与学习笔记　›</button>
   <dialog id="nceReader" style="padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none">
     <iframe title="新概念英语" style="display:block;border:0;width:100%;height:100%"></iframe>
   </dialog>
   <script>
+    const nceWorkerUrl = new URL('./service-worker.js?v=lucas-pet-0.5.13.9-nce-r16', location.href).href;
     function openNce(){
+      // Older workers cache every frame navigation under the PET homepage key.
+      const workers = navigator.serviceWorker;
+      const upgrading = () => workers?.controller && workers.controller.scriptURL !== nceWorkerUrl;
+      const button = document.getElementById('nceEntry');
+      if (upgrading()) {
+        const label = button.textContent;
+        button.disabled = true;
+        button.textContent = '正在更新，请稍候…';
+        const finish = () => {
+          clearTimeout(timer);
+          workers.removeEventListener('controllerchange', finish);
+          button.disabled = false;
+          button.textContent = label;
+          if (upgrading()) alert('更新尚未完成，请联网刷新后再打开新概念英语。');
+          else if (button.closest('section').classList.contains('active')) openNce();
+        };
+        const timer = setTimeout(finish, 15000);
+        workers.addEventListener('controllerchange', finish);
+        return;
+      }
       const reader=document.getElementById('nceReader');
       const frame=reader.querySelector('iframe');
       reader.onclose=()=>frame.removeAttribute('src');
@@ -3459,7 +3480,7 @@ renderAll();
 document.querySelectorAll('.app>.section').forEach(x=>{let on=x.id==='home';x.hidden=!on;x.classList.toggle('active',on)});
 if(cloudIsEnabled())setTimeout(()=>cloudSmartSync(false),600);
 if(bootRecoveryReport&& !sessionStorage.getItem('pet031_recovery_notice')){sessionStorage.setItem('pet031_recovery_notice','1');let r=bootRecoveryReport;setTimeout(()=>alert(r.fallback?'检测到旧数据迁移异常，已优先从升级前快照恢复，并保留异常原始数据副本。请到“词汇”和“记录”页核对。':`已自动检查升级前快照并补回缺失数据：${r.words||0} 个词、${r.tests||0} 条测试记录、${r.plans||0} 个清单项目。`),150)}
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./service-worker.js?v=lucas-pet-0.5.13.9-sync-r15',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register(nceWorkerUrl,{updateViaCache:'none'}).catch(()=>{});
 </script>
 <script>
 (() => {

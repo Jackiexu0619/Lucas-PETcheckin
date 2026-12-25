@@ -696,9 +696,12 @@ class ReadingSystem {
       if (nextUnitBtn) nextUnitBtn.style.display = '';
       if (toggleTranslationBtn) toggleTranslationBtn.style.display = '';
 
+      this.loadPlayTime();
+      this.updatePlayModeUI();
       // 恢复歌词显示
       this.renderLyrics();
     }
+    this.loadSavedSpeed();
   }
 
   getQAAudioUrl(unitIndex) {
@@ -2080,12 +2083,11 @@ class ReadingSystem {
 
     dialogBtn.addEventListener('click', () => {
       console.log('dialogBtn clicked, calling setQAMode(false)');
-      for (const control of [this.dom.prevUnitBtn,this.dom.nextUnitBtn,this.dom.toggleTranslationBtn])
-      control.style.display = '';
+      if (this.state.qaMode) this.setQAMode(false);
     });
     qaBtn.addEventListener('click', () => {
       console.log('qaBtn clicked, calling setQAMode(true)');
-      this.setQAMode(true);
+      if (!this.state.qaMode) this.setQAMode(true);
     });
   }
 }

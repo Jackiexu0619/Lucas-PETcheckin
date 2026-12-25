@@ -1,5 +1,52 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
+async function checkQA(l) {
+ const audio=l('#audioPlayer');
+ const lines=()=>l('.lyric-line').allTextContents();
+ const selected=()=>l('.qa-toggle .active').evaluateAll(els=>els.map(el=>el.id));
+ const dialog='https://nce.mleo.site/NCE1/001&002.Excuse%20Me.mp3';
+ const qa='https://file.enfamily.cn/nce/book1/NCE1002.mp3';
+ const original=await lines();
+ assert.equal(original.length,11);
+ assert.deepEqual(await selected(),['dialogBtn']);
+ async function play(url){
+   assert.equal(await audio.evaluate(a=>a.src),url);
+   await l('#playPauseBtn:enabled').waitFor();
+   await audio.evaluate(a=>{
+     a.dataset.played='';
+     a.addEventListener('playing',()=>a.dataset.played=a.currentSrc,{once:true});
+   });
+   await l('#playPauseBtn').click();
+   await audio.evaluate(a=>new Promise((resolve,reject)=>{
+     const start=performance.now(), position=a.currentTime;
+     function tick(){
+       if(a.dataset.played && !a.paused && a.currentTime>position+0.1) return resolve();
+       if(performance.now()-start>12000) return reject(Error('No playing event or time advance: '+a.src));
+       requestAnimationFrame(tick);
+     }
+     tick();
+   }));
+   assert.equal(await audio.getAttribute('data-played'),url);
+   await l('#playPauseBtn').click();
+ }
+ await play(dialog);
+ for(const mode of ['continuous','single']){
+   await l('#playModeBtn').click();
+   await l('#qaBtn').click();
+   assert.match(await audio.evaluate(a=>a.src),/NCE1002/);
+   assert.deepEqual(await selected(),['qaBtn']);
+   assert.deepEqual(await lines(),[]);
+   await play(qa);
+   await l('#dialogBtn').click();
+   assert.equal(await audio.evaluate(a=>a.src),dialog);
+   assert.deepEqual(await lines(),original);
+   assert.deepEqual(await selected(),['dialogBtn']);
+   assert.equal(await l('#playModeBtn').getAttribute('data-mode'),mode);
+   await play(dialog);
+   console.log('QA round trip PASS',mode);
+ }
+}
+
 (async()=>{
  const browser=await chromium.launch();
  try{
@@ -15,6 +62,13 @@ const assert=require('node:assert/strict');
  await l('.lyric-line').first().waitFor();
  console.log('cues',await l('.lyric-line').count(),await l('#unitSelect option').count());
  const ev=fn=>l('#audioPlayer').evaluate(fn);
+ if(process.argv.includes('--qa')){
+   await l('#bookSelect').selectOption('NCE1');
+   await l('#unitSelect option').nth(71).waitFor({state:'attached'});
+   await l('.lyric-line').nth(10).waitFor();
+   await checkQA(l);
+   return;
+ }
  const cues=await l('.lyric-line').evaluateAll(rows=>rows.map(r=>+r.dataset.time));
  assert.equal(cues.length,18);
  assert.equal(cues[0],9.77);
@@ -86,11 +140,7 @@ const assert=require('node:assert/strict');
    await l('.lyric-line').first().waitFor();
    assert.equal(await l('#qaBtn').isVisible(),book===1);
    console.log('book',book,size);
-   if(book===1){
-     await l('#qaBtn').click();
-     assert.match(await ev(a=>a.src),/NCE1002/);
-     await l('#dialogBtn').click();
-   }
+   if(book===1) await checkQA(l);
  }
  await l('#returnHome').click();
  assert.equal(await p.locator('#nceReader').isVisible(),false);
