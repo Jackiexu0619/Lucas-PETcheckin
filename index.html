@@ -285,6 +285,19 @@ body{background:
     <span class="versionPill">v0.5.13.5</span>
   </div>
 
+  <button type="button" style="width:100%;margin:0 0 12px;text-align:left" onclick="openNce()">新概念英语　·　四册点读与学习笔记　›</button>
+  <dialog id="nceReader" style="padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none">
+    <iframe title="新概念英语" style="display:block;border:0;width:100%;height:100%"></iframe>
+  </dialog>
+  <script>
+    function openNce(){
+      const reader=document.getElementById('nceReader');
+      const frame=reader.querySelector('iframe');
+      reader.onclose=()=>frame.removeAttribute('src');
+      reader.showModal();
+      frame.src='./nce/index.html';
+    }
+  </script>
   <div class="homeHero">
     <div class="heroGlow heroGlowA"></div><div class="heroGlow heroGlowB"></div>
     <div class="heroContent">
