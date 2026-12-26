@@ -107,10 +107,6 @@ function recordNceProgress(frame, bookKey, lessonKey, action, position=0, durati
   renderNceProgress();
   return next;
 }
-nceCaptureReady.then(()=>{
-  const entry=document.getElementById('ncePublicEntry');
-  if(entry)entry.hidden=localStorage.getItem('wordloop:nce:pilot')!=='1'||nceCaptureManifest?.familyPublicReading!==true;
-});
 renderNceProgress();
 const nceProgressRenderHomeBase=renderHome;
 renderHome=function(){nceProgressRenderHomeBase();renderNceProgress()};

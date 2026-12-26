@@ -1,4 +1,4 @@
-const CACHE='lucas-pet-v0.5.14.0-nce-r17';
+const CACHE='lucas-pet-v0.5.14.1-nce-r18';
 const ASSETS=['./index.html','./manifest.webmanifest'];
 self.addEventListener('install',e=>{
   self.skipWaiting();
