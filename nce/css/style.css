@@ -2130,3 +2130,40 @@ body::-webkit-scrollbar-thumb:hover,
 @media(min-width:1069px){.player-column,.pdf-viewer{flex:1}}
 .word-popup,.word-popup-overlay{z-index:200}
 .word-popup{z-index:201}
+
+/* WordLoop lesson and capture layouts */
+.header-actions, .book-info, .reader-tools { min-width: 0; flex-wrap: wrap; }
+.header-book-select .book-select, .unit-select-label .unit-select { min-width: 0; max-width: 100%; width: 100%; }
+.book-info .book-name, .reader-tools #mediaStatus, #nceLessonState { overflow-wrap: anywhere; }
+#nceLessonState:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 4px 12px; }
+#nceLessonStateText { flex: 1 1 240px; min-width: 0; }
+#nceLessonState a { color: var(--ink-2); text-decoration: underline; }
+#nceComplete { padding: 8px 12px; border: 1px solid var(--border); background: var(--paper-2); color: var(--ink-1); border-radius: 8px; font: inherit; }
+.word-popup { width: min(520px, calc(100% - 24px)); max-width: none; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-x: hidden; overflow-wrap: anywhere; overscroll-behavior: contain; padding: 12px 16px 16px; }
+.popup-header { position: sticky; top: -12px; padding: 8px 0; background: var(--paper-1); z-index: 1; gap: 12px; }
+.popup-word { min-width: 0; }
+.popup-close { flex: 0 0 44px; width: 44px; height: 44px; }
+.popup-phonetic { flex-wrap: wrap; }
+#nceCapture:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+#nceCapture label { font-weight: 600; color: var(--ink-1); }
+#nceCapture textarea, #nceCapture input { width: 100%; min-width: 0; font-size: 16px; line-height: 1.5; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--paper-1); color: var(--ink-1); scroll-margin-block: 70px 12px; }
+#nceCapture textarea { resize: vertical; min-height: 76px; }
+#nceAdd { width: 100%; min-height: 44px; padding: 10px; border: 0; border-radius: 10px; color: white; background: #ae3829; font-size: 16px; font-weight: 700; cursor: pointer; }
+#nceCaptureStatus { color: var(--ink-1); min-height: 1.5em; }
+@media (max-width: 768px) {
+  .app-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .header-actions { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; width: 100%; margin: 0; }
+  .header-book-select .book-select, .unit-select-label .unit-select { font-size: 16px; height: 40px; }
+  .book-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; }
+  .book-info .qa-toggle { grid-column: 1 / -1; }
+  .book-info > label { width: 100%; margin: 0; }
+  #nceLessonStateText { flex-basis: 100%; }
+  #nceLessonState { font-size: 13px; }
+  #nceComplete { font-size: 13px; }
+  #app { overflow-y: auto; }
+  .container { flex-shrink: 0; min-height: 240px; }
+}
+@media (max-height: 500px) {
+  #app { overflow-y: auto; }
+  .container { flex-shrink: 0; min-height: 250px; }
+}

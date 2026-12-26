@@ -97,7 +97,7 @@
         </div>
     </header>
 
-    <div id="nceLessonState" hidden style="padding:4px 12px"><span id="nceLessonStateText"></span> <a href="https://github.com/LiDuoMiao/new-concept-english" target="_blank" rel="noopener noreferrer">原项目与来源说明</a> <button id="nceComplete" type="button">标记本课学习完成</button></div>
+    <div id="nceLessonState" hidden><span id="nceLessonStateText"></span> <a href="https://github.com/LiDuoMiao/new-concept-english" target="_blank" rel="noopener noreferrer">原项目与来源说明</a> <button id="nceComplete" type="button">标记本课学习完成</button></div>
     <div class="container">
         <!-- 左侧：Unit列表（桌面端） -->
         <aside class="unit-list desktop-only">
@@ -252,9 +252,9 @@
     <div class="popup-meaning"></div>
     <div class="popup-examples"></div>
     <div id="nceCapture" hidden>
-      <label>原句 <textarea id="nceSentence" rows="2"></textarea></label>
-      <label>中文释义 <input id="nceMeaning"></label>
-      <label>词性 <input id="ncePos"></label>
+      <label for="nceSentence">原句</label><textarea id="nceSentence" rows="3"></textarea>
+      <label for="nceMeaning">中文释义</label><textarea id="nceMeaning" rows="3"></textarea>
+      <label for="ncePos">词性</label><input id="ncePos">
 
       <button id="nceAdd" type="button">加入 WordLoop</button>
       <span id="nceCaptureStatus" role="status"></span>

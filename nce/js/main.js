@@ -1569,6 +1569,7 @@ class ReadingSystem {
 
     // 调用 MyMemory API 获取翻译
     this.lookupWord = word;
+    popup.scrollTop = 0;
     this.prepareCapture(word, element);
     this.fetchTranslation(word);
   }
@@ -1584,8 +1585,12 @@ class ReadingSystem {
     const matching = this.state.currentLyrics.find(item => item.english.toLowerCase().includes(word.toLowerCase()));
     sentence.value = (line?.querySelector('.lyric-text')?.textContent || matching?.english || '').slice(0,this.progressUnit().publicReference?160:1000);
     const note = this.state.currentNotes?.phrases?.find(item => item.phrase === word);
-    qs('#nceMeaning').value = note?.translation || '';
+    qs('#nceMeaning').value = this.dictionaryText(note?.translation || '');
     qs('#ncePos').value = '';
+    for (const field of [qs('#nceMeaning'), qs('#ncePos')]) {
+      field.dataset.edited = '';
+      field.oninput = () => field.dataset.edited = '1';
+    }
     qs('#nceCaptureStatus').textContent = '';
     qs('#nceAdd').onclick = () => {
       try {
@@ -1595,6 +1600,13 @@ class ReadingSystem {
         });
       } catch(e) { qs('#nceCaptureStatus').textContent = e.message; }
     };
+  }
+
+  // Decode one layer of entities as text, never as live markup.
+  dictionaryText(value) {
+    const text = document.createElement('textarea');
+    text.innerHTML = String(value ?? '').replaceAll('<', '&lt;');
+    return text.value;
   }
 
   // POS 中文映射
@@ -1675,7 +1687,7 @@ class ReadingSystem {
       const item = this.state.currentNotes?.vocabulary?.find(v => v.word.toLowerCase() === word.toLowerCase());
       if (item) return {translatedText:item.meanings?.map(m => m.meaning).join('；') || item.translation};
       const entry = await window.parent.dictLookup?.(word);
-      return {translatedText:escapeReaderText(entry?.zh || '暂无中文释义')};
+      return {translatedText:escapeReaderText(this.dictionaryText(entry?.zh || '暂无中文释义')), pos:entry?.pos || ''};
     }
     try {
       const response = await fetchNceResource(window.nceTranslateUrl, {
@@ -1691,7 +1703,7 @@ class ReadingSystem {
       if (!response.ok) return null;
       const data = await response.json();
       return {
-        translatedText: escapeReaderText(data.translatedText || ''),
+        translatedText: escapeReaderText(this.dictionaryText(data.translatedText || '')),
         alternatives: safeReaderData(data.alternatives || [])
       };
     } catch (e) {
@@ -1822,8 +1834,8 @@ class ReadingSystem {
       // ========== 第一阶段：立即显示已获取的内容 ==========
       // 显示音标
       if (word !== this.lookupWord) return;
-      if (!qs('#nceMeaning').value && wordTranslation !== '暂无中文释义') qs('#nceMeaning').value = wordTranslation;
-      if (!qs('#ncePos').value) qs('#ncePos').value = pos;
+      if (!qs('#nceMeaning').dataset.edited && !qs('#nceMeaning').value && wordTranslation !== '暂无中文释义') qs('#nceMeaning').value = this.dictionaryText(wordTranslation);
+      if (!qs('#ncePos').dataset.edited && !qs('#ncePos').value) qs('#ncePos').value = this.dictionaryText(pos || escapeReaderText(wordTranslateResult?.pos || ''));
       if (phoneticEl) {
         phoneticEl.innerHTML = `
           <span class="pron-item">
@@ -2022,6 +2034,7 @@ class ReadingSystem {
   hideWordPopup() {
     const popup = qs('#wordPopup');
     const overlay = qs('#wordPopupOverlay');
+    this.lookupWord = null;
     if (popup) popup.hidden = true;
     if (overlay) overlay.hidden = true;
   }

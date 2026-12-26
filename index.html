@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1477ef">
-<title>Lucas PET v0.5.14.1 新概念家庭试点</title>
+<title>Lucas PET v0.5.14.2 新概念家庭试点</title>
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{--bg:#f5f7fb;--card:#fff;--ink:#172033;--muted:#6b7280;--line:#e5e9f2;--blue:#2563eb;--soft:#eaf2ff;--good:#198754;--warn:#b97900;--bad:#c0392b;--purple:#7c3aed}
@@ -292,13 +292,13 @@ body{background:
       <div class="brandMark">L</div>
       <div><div class="brandName">Lucas <span>PET</span></div><div class="brandSub">每天一点，向 B2 稳稳前进</div></div>
     </div>
-    <span class="versionPill">v0.5.14.1</span>
+    <span class="versionPill">v0.5.14.2</span>
   </div>
 
   <div id="nceLessonProgress" class="small" style="margin-bottom:12px"></div>
 
   <script>
-    const nceWorkerUrl = new URL('./service-worker.js?v=lucas-pet-0.5.14.1-nce-r18', location.href).href;
+    const nceWorkerUrl = new URL('./service-worker.js?v=lucas-pet-0.5.14.2-nce-r19', location.href).href;
     let nceBridgePromise;
     function setNcePilot(enabled){
       try{if(enabled)localStorage.setItem('wordloop:nce:pilot','1');else localStorage.removeItem('wordloop:nce:pilot')}catch(e){if(enabled){alert('无法保存试点设置');enabled=false}}
@@ -353,8 +353,20 @@ body{background:
       const active=document.querySelector('.nav button.active');
       document.querySelectorAll('.nav button.active').forEach(b=>b.classList.remove('active'));
       document.getElementById('nceEntry').classList.add('active');
-      reader.onclose=()=>{frame.removeAttribute('src');if(typeof ncePublicReadingEnabled!=='undefined')ncePublicReadingEnabled=false;document.getElementById('nceEntry').classList.remove('active');active?.classList.add('active')};
+      const viewport=window.visualViewport;
+      const fitReader=()=>{
+        if(!viewport)return;
+        reader.style.height=viewport.height+'px';
+        reader.style.width=viewport.width+'px';
+        reader.style.top=viewport.offsetTop+'px';
+        reader.style.left=viewport.offsetLeft+'px';
+        reader.style.margin='0';
+      };
+      reader.onclose=()=>{viewport?.removeEventListener('resize',fitReader);viewport?.removeEventListener('scroll',fitReader);for(const prop of ['top','left','margin'])reader.style.removeProperty(prop);reader.style.width='100%';reader.style.height='100%';frame.removeAttribute('src');if(typeof ncePublicReadingEnabled!=='undefined')ncePublicReadingEnabled=false;document.getElementById('nceEntry').classList.remove('active');active?.classList.add('active')};
       reader.showModal();
+      fitReader();
+      viewport?.addEventListener('resize',fitReader);
+      viewport?.addEventListener('scroll',fitReader);
       frame.src='./nce/index.html';
     }
   </script>
@@ -585,7 +597,7 @@ const CLOUD_ENDPOINT_PREF_STORAGE='pet_checkin_cloud_endpoint_pref';
 const CLOUD_KEY_STORAGE='pet_checkin_cloud_recovery_key';
 const CLOUD_ENABLED_STORAGE='pet_checkin_cloud_enabled';
 const CLOUD_META_STORAGE='pet_checkin_cloud_meta';
-const APP_VERSION='0.5.14.1';
+const APP_VERSION='0.5.14.2';
 document.querySelector('.versionPill')?.replaceChildren('v'+APP_VERSION);
 let cloudTimer=null,cloudBusy=false,cloudQueued=false,cloudSuppressPush=false,cloudConflictState=null;
 const ROLLING_BACKUP_PREFIXES=[
