@@ -2135,10 +2135,11 @@ body::-webkit-scrollbar-thumb:hover,
 .header-actions, .book-info, .reader-tools { min-width: 0; flex-wrap: wrap; }
 .header-book-select .book-select, .unit-select-label .unit-select { min-width: 0; max-width: 100%; width: 100%; }
 .book-info .book-name, .reader-tools #mediaStatus, #nceLessonState { overflow-wrap: anywhere; }
-#nceLessonState:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 4px 12px; }
+#nceLessonState:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px 4px 4px; border-top: 1px solid var(--border); color: var(--ink-2); font-size: 13px; }
 #nceLessonStateText { flex: 1 1 240px; min-width: 0; }
-#nceLessonState a { color: var(--ink-2); text-decoration: underline; }
-#nceComplete { padding: 8px 12px; border: 1px solid var(--border); background: var(--paper-2); color: var(--ink-1); border-radius: 8px; font: inherit; }
+#nceLessonState a { flex-basis: 100%; color: var(--ink-3); font-size: 12px; text-decoration: underline; }
+#nceComplete { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); background: var(--paper-2); color: var(--ink-1); border-radius: 8px; font: inherit; }
+#nceComplete:disabled { opacity: .65; cursor: default; }
 .word-popup { width: min(520px, calc(100% - 24px)); max-width: none; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-x: hidden; overflow-wrap: anywhere; overscroll-behavior: contain; padding: 12px 16px 16px; }
 .popup-header { position: sticky; top: -12px; padding: 8px 0; background: var(--paper-1); z-index: 1; gap: 12px; }
 .popup-word { min-width: 0; }
