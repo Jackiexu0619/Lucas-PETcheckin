@@ -11,6 +11,7 @@ self.addEventListener('activate',e=>e.waitUntil(
 self.addEventListener('fetch',e=>{
   const url=new URL(e.request.url);
   if(url.origin!==self.location.origin || e.request.method!=='GET') return;
+  if(url.pathname.startsWith(new URL('./nce/',self.registration.scope).pathname)) return;
   if(e.request.mode==='navigate'){
     e.respondWith(fetch(e.request).then(r=>{
       const copy=r.clone();caches.open(CACHE).then(c=>c.put('./index.html',copy)).catch(()=>{});return r;
