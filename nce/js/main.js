@@ -446,6 +446,8 @@ class ReadingSystem {
     this.dom.unitList.replaceChildren();
     this.dom.unitSelect.replaceChildren();
     this.state.currentLyrics = [];
+    qs('#nceLessonState').hidden = true;
+    qs('#nceComplete').disabled = true;
     this.dom.lyricsDisplay.textContent = '加载中…';
     this.dom.notesContainer.textContent = '加载中…';
     this.state.pdfRequested=false;
@@ -618,6 +620,8 @@ class ReadingSystem {
     this.savePosition();
     this.sendLessonProgress('position');
     this.state.savedPlayTime = 0;
+    qs('#nceLessonState').hidden = true;
+    qs('#nceComplete').disabled = true;
     this.dom.lyricsDisplay.textContent = '加载中…';
     this.dom.notesContainer.textContent = '加载中…';
     this.state.currentNotes = null;
@@ -678,14 +682,26 @@ class ReadingSystem {
 
   renderLessonProgress(progress) {
     qs('#nceLessonStateText').textContent=(this.progressUnit()?.publicReference?'上游公开资源 · 家庭自用 · ':'')+(progress?.completedAt?'已标记完成（词汇掌握以 Review/Test 为准）':progress?.playedAt?'已试听 · 可以继续':'学习中');
-    qs('#nceComplete').disabled=!!progress?.completedAt;
+    this.lessonCompleted=!!progress?.completedAt;
+    this.updateLessonCompleteButton();
+  }
+
+  lessonAudioReady() {
+    const unit=this.progressUnit(), audio=this.dom.audioPlayer;
+    return !!unit && !audio.error && audio.readyState>=2 && audio.currentSrc===new URL(unit.audio,location.href).href;
+  }
+
+  updateLessonCompleteButton() {
+    qs('#nceComplete').disabled=this.lessonCompleted || !this.lessonAudioReady();
   }
 
   initLessonProgress() {
     const box=qs('#nceLessonState');
+    this.lessonCompleted=false;
     box.hidden=!this.isProgressLesson();
     if(box.hidden){box.hidden=false;qs('#nceComplete').hidden=true;qs('#nceLessonStateText').textContent='本课进度和收录暂不可用。可检查资源，或打开原项目。';return;}
     qs('#nceComplete').hidden=false;
+    this.updateLessonCompleteButton();
     qs('#nceSentence').maxLength=this.progressUnit().publicReference?160:1000;
     try{
       const progress=window.parent.recordNceProgress(window,this.state.bookKey,this.progressUnit().lessonKey,'enter');
@@ -698,6 +714,7 @@ class ReadingSystem {
   sendLessonProgress(action) {
     if(!this.isProgressLesson())return;
     const a=this.dom.audioPlayer;
+    if(action==='complete' && !this.lessonAudioReady())return;
     if(action!=='complete' && (!a.readyState || a.currentSrc!==new URL(this.progressUnit().audio,location.href).href))return;
     try{
       const progress=window.parent.recordNceProgress(window,this.state.bookKey,this.progressUnit().lessonKey,action,a.currentTime,a.duration);
@@ -2140,10 +2157,12 @@ class ReadingSystem {
       this.updateDuration();
       mediaStatus.textContent = '';
       this.setPlayButtonDisabled(false);
+      this.updateLessonCompleteButton();
     });
 
     this.dom.audioPlayer.addEventListener('loadstart', () => {
       this.setPlayButtonDisabled(true);
+      this.updateLessonCompleteButton();
     });
 
     this.dom.audioPlayer.addEventListener('ended', () => {
@@ -2163,6 +2182,7 @@ class ReadingSystem {
     this.dom.audioPlayer.addEventListener('error', () => {
       mediaStatus.textContent = '音频加载失败，请重新选课';
       this.setPlayButtonDisabled(true);
+      this.updateLessonCompleteButton();
     });
   }
 

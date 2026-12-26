@@ -97,7 +97,6 @@
         </div>
     </header>
 
-    <div id="nceLessonState" hidden><span id="nceLessonStateText"></span> <a href="https://github.com/LiDuoMiao/new-concept-english" target="_blank" rel="noopener noreferrer">原项目与来源说明</a> <button id="nceComplete" type="button">标记本课学习完成</button></div>
     <div class="container">
         <!-- 左侧：Unit列表（桌面端） -->
         <aside class="unit-list desktop-only">
@@ -202,6 +201,11 @@
                 <section class="lyrics-container" aria-label="双语歌词区">
                     <div id="lyricsDisplay" class="lyrics-display">
                         <p class="placeholder">选择一个Unit开始学习...</p>
+                    </div>
+                    <div id="nceLessonState" hidden>
+                        <span id="nceLessonStateText" role="status"></span>
+                        <button id="nceComplete" type="button" disabled>标记本课学习完成</button>
+                        <a href="https://github.com/LiDuoMiao/new-concept-english" target="_blank" rel="noopener noreferrer">原项目与来源说明</a>
                     </div>
                 </section>
             </main>
