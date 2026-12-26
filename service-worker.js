@@ -1,4 +1,4 @@
-const CACHE='lucas-pet-v0.5.13.9-sync-r15';
+const CACHE='lucas-pet-v0.5.14.0-nce-r17';
 const ASSETS=['./index.html','./manifest.webmanifest'];
 self.addEventListener('install',e=>{
   self.skipWaiting();
@@ -15,7 +15,7 @@ self.addEventListener('fetch',e=>{
   if(e.request.mode==='navigate'){
     e.respondWith(fetch(e.request).then(r=>{
       const copy=r.clone();caches.open(CACHE).then(c=>c.put('./index.html',copy)).catch(()=>{});return r;
-    }).catch(async()=>{const cached=await caches.match('./index.html');return cached||Response.error()}));
+    }).catch(async()=>{const cached=await (await caches.open(CACHE)).match('./index.html');return cached||Response.error()}));
     return;
   }
   e.respondWith(caches.match(e.request).then(cached=>cached||fetch(e.request)));
