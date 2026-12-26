@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1477ef">
-<title>Lucas PET v0.5.13.9 云端采用修复版</title>
+<title>Lucas PET v0.5.14.0 新概念家庭试点</title>
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{--bg:#f5f7fb;--card:#fff;--ink:#172033;--muted:#6b7280;--line:#e5e9f2;--blue:#2563eb;--soft:#eaf2ff;--good:#198754;--warn:#b97900;--bad:#c0392b;--purple:#7c3aed}
@@ -282,9 +282,75 @@ body{background:
       <div class="brandMark">L</div>
       <div><div class="brandName">Lucas <span>PET</span></div><div class="brandSub">每天一点，向 B2 稳稳前进</div></div>
     </div>
-    <span class="versionPill">v0.5.13.5</span>
+    <span class="versionPill">v0.5.14.0</span>
   </div>
 
+  <label class="small"><input type="checkbox" id="ncePilotSwitch" onchange="setNcePilot(this.checked)">启用新概念英语家庭试点</label>
+  <button type="button" hidden style="width:100%;margin:0 0 12px;text-align:left" id="nceEntry" onclick="openNce()">新概念英语　·　四册点读与学习笔记　›</button>
+  <button type="button" id="ncePublicEntry" hidden onclick="openNcePublicReading()" style="width:100%;margin-bottom:8px">新概念英语 · 上游公开资源（家庭自用）</button>
+  <div id="nceLessonProgress" class="small" style="margin-bottom:12px"></div>
+  <dialog id="nceReader" style="padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none">
+    <iframe title="新概念英语" style="display:block;border:0;width:100%;height:100%"></iframe>
+  </dialog>
+  <script>
+    const nceWorkerUrl = new URL('./service-worker.js?v=lucas-pet-0.5.14.0-nce-r17', location.href).href;
+    let nceBridgePromise;
+    function setNcePilot(enabled){
+      try{if(enabled)localStorage.setItem('wordloop:nce:pilot','1');else localStorage.removeItem('wordloop:nce:pilot')}catch(e){if(enabled){alert('无法保存试点设置');enabled=false}}
+      document.getElementById('ncePilotSwitch').checked=enabled;
+      document.getElementById('nceEntry').hidden=!enabled;
+      document.getElementById('ncePublicEntry').hidden=!enabled;
+      document.getElementById('nceLessonProgress').hidden=!enabled;
+      if(!enabled && document.getElementById('nceReader').open)document.getElementById('nceReader').close();
+      if(enabled && typeof renderNceProgress==='function')renderNceProgress();
+      else if(enabled){const entries=Object.entries(state.meta?.nceLessons||{});document.getElementById('nceLessonProgress').textContent=entries.map(([key,v])=>key+' · '+(v.completedAt?'已标记完成':'继续学习')+' · '+Math.floor(v.position||0)+' 秒').join(' ｜ ')}
+    }
+    function ensureNceBridge(){
+      if(!nceBridgePromise)nceBridgePromise=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');script.src='./nce/wordloop-bridge.js';
+        script.onload=resolve;script.onerror=()=>{nceBridgePromise=null;reject(Error('学习模块加载失败，请重试'))};
+        document.head.append(script);
+      });
+      return nceBridgePromise;
+    }
+    async function openNcePublicReading(){
+      if(localStorage.getItem('wordloop:nce:pilot')!=='1')return;
+      try{await ensureNceBridge();await startNcePublicReading()}catch(e){alert(e.message)}
+    }
+    async function openNce(){
+      if(localStorage.getItem('wordloop:nce:pilot')!=='1')return;
+      try{await ensureNceBridge()}catch(e){alert(e.message);return}
+      if(localStorage.getItem('wordloop:nce:pilot')!=='1')return;
+      // Older workers cache every frame navigation under the PET homepage key.
+      const workers = navigator.serviceWorker;
+      const registration = await workers?.getRegistration();
+      if(localStorage.getItem('wordloop:nce:pilot')!=='1')return;
+      const upgrading = () => (workers?.controller || registration?.active) && workers?.controller?.scriptURL !== nceWorkerUrl;
+      const button = document.getElementById('nceEntry');
+      if (upgrading()) {
+        const label = button.textContent;
+        button.disabled = true;
+        button.textContent = '正在更新，请稍候…';
+        const finish = () => {
+          clearTimeout(timer);
+          workers.removeEventListener('controllerchange', finish);
+          button.disabled = false;
+          button.textContent = label;
+          if (upgrading()) alert('更新尚未完成，请联网刷新后再打开新概念英语。');
+          else if (button.closest('section').classList.contains('active')) openNce();
+        };
+        const timer = setTimeout(finish, 15000);
+        workers.addEventListener('controllerchange', finish);
+        return;
+      }
+      const reader=document.getElementById('nceReader');
+      if(reader.open)return;
+      const frame=reader.querySelector('iframe');
+      reader.onclose=()=>{frame.removeAttribute('src');if(typeof ncePublicReadingEnabled!=='undefined')ncePublicReadingEnabled=false};
+      reader.showModal();
+      frame.src='./nce/index.html';
+    }
+  </script>
   <div class="homeHero">
     <div class="heroGlow heroGlowA"></div><div class="heroGlow heroGlowB"></div>
     <div class="heroContent">
@@ -507,7 +573,7 @@ const CLOUD_ENDPOINT_PREF_STORAGE='pet_checkin_cloud_endpoint_pref';
 const CLOUD_KEY_STORAGE='pet_checkin_cloud_recovery_key';
 const CLOUD_ENABLED_STORAGE='pet_checkin_cloud_enabled';
 const CLOUD_META_STORAGE='pet_checkin_cloud_meta';
-const APP_VERSION='0.5.13.9';
+const APP_VERSION='0.5.14.0';
 document.querySelector('.versionPill')?.replaceChildren('v'+APP_VERSION);
 let cloudTimer=null,cloudBusy=false,cloudQueued=false,cloudSuppressPush=false,cloudConflictState=null;
 const ROLLING_BACKUP_PREFIXES=[
@@ -1194,7 +1260,12 @@ function closeWordEditor(){editingWordId=null;wordModal.classList.add('hidden')}
 function saveWordEdit(){let w=wordById(editingWordId);if(!w)return closeWordEditor();let en=editWordEn.value.trim(),zh=editWordZh.value.trim(),note=editWordNote.value.trim(),family=editWordFamily.value.trim().toLowerCase();if(!en||!zh)return alert('英文和中文意思都不能为空。');let dup=state.words.find(x=>x.id!==w.id&&normWord(x.en)===normWord(en));if(dup)return alert('词汇池里已经有 “'+dup.en+'” 这个词，请不要改成重复词条。');let oldEn=w.en;w.en=en;w.zh=zh;w.note=note;w.family=family;if(oldEn!==en){state.tests.forEach(t=>{if(t.wordId===w.id)t.en=en});w.history.forEach(h=>{h.en=en});linkedStructuresForWord(w.id).forEach(s=>s.linkedWordEn=en)}syncLegacyWord(w);save();closeWordEditor();renderWords();renderStructures();renderHistory();renderReview();renderHome()}
 function deleteWord(id){let w=wordById(id);if(!w)return;let n=state.tests.filter(t=>t.wordId===id).length,linked=linkedStructuresForWord(id),linkedTests=state.tests.filter(t=>t.itemType==='structure'&&linked.some(s=>s.id===t.structureId)).length,msg=`确定删除 “${w.en} / ${w.zh}” 吗？`+(n?`\n\n这个词已有 ${n} 条单词测试记录。`:`\n\n这个词暂无单词测试记录。`)+(linked.length?`\n关联固定搭配 ${linked.length} 条，也会一起删除；其中相关搭配测试记录 ${linkedTests} 条。`:'')+`\n\n确认后会从人工清单和智能计划中移除。删除前会自动保存一份本机完整快照。`;if(!confirm(msg))return;try{requireLocalSafetyBackup('pet_checkin_v1_backup_pre_word_delete_',state)}catch(e){alert(e.message);return}let linkedIds=new Set(linked.map(s=>s.id));rememberCloudDeletions({words:[id],structures:[...linkedIds],tests:state.tests.filter(t=>t.wordId===id||linkedIds.has(t.structureId)).map(t=>t.id)});state.tests=state.tests.filter(t=>t.wordId!==id&&!linkedIds.has(t.structureId));for(const d of Object.keys(state.dailyPlans||{})){let p=state.dailyPlans[d]||{};p.e2z=(p.e2z||[]).filter(x=>x!==id);p.z2e=(p.z2e||[]).filter(x=>x!==id)}for(const d of Object.keys(state.smartPlans||{})){let p=state.smartPlans[d]||{};p.e2z=(p.e2z||[]).filter(x=>x!==id);p.z2e=(p.z2e||[]).filter(x=>x!==id);p.structures=(p.structures||[]).filter(x=>!linkedIds.has(x))}state.structures=state.structures.filter(x=>!linkedIds.has(x.id));state.words=state.words.filter(x=>x.id!==id);if(reviewSessionWordId===id)resetReviewSession(true);save();renderWords();renderStructures();renderHistory();renderReview();renderHome();syncTestSourceUI();alert('已删除 “'+w.en+'” 及其关联固定搭配。删除前本机快照已保留。')}
 
-function renderWords(){if(!planDate.value)planDate.value=localDateKey();let sp=smartPlanSummary();if(typeof smartPlanInfo!=='undefined'&&smartPlanInfo)smartPlanInfo.innerHTML=`今天待测：英→中独立单词 <b>${sp.e.length}</b> 个，固定搭配 <b>${sp.s.length}</b> 个，中→英单词 <b>${sp.z.length}</b> 个；今日已选总任务 ${sp.eTotal+sp.sTotal+sp.zTotal}/${SMART_TOTAL}。${sp.eBack+sp.sBack+sp.zBack?`另有 ${sp.eBack+sp.sBack+sp.zBack} 个到期任务自动顺延。`:''}`;let d=planDate.value,eIds=planIds(d,'e2z'),zIds=planIds(d,'z2e'),eSet=new Set(eIds),zSet=new Set(zIds),ePicked=planWords(d,'e2z'),zPicked=planWords(d,'z2e');planCountE2Z.textContent=`英→中：已选 ${ePicked.length} 个`;planCountZ2E.textContent=`中→英：已选 ${zPicked.length} 个`;planPreviewE2Z.textContent=ePicked.length?'英→中范围：'+ePicked.map(w=>w.en).join('、'):'英→中：当天还没有选择测试词。';planPreviewZ2E.textContent=zPicked.length?'中→英范围：'+zPicked.map(w=>w.en).join('、'):'中→英：当天还没有选择测试词。';let q=(search.value||'').toLowerCase(),a=state.words.filter(w=>!q||w.en.toLowerCase().includes(q)||w.zh.includes(q)||(w.family||'').includes(q)||(w.pos||'').toLowerCase().includes(q));wordList.innerHTML=a.map(w=>{let h=w.history.slice(-5),ok=h.filter(x=>effectiveResult(x)!=='wrong'),r=avg(ok.map(effectiveRt)),onE=eSet.has(w.id),onZ=zSet.has(w.id);return`<div class="listItem"><div><div><b style="font-size:18px">${esc(w.en)}</b> <button class="soft" style="padding:5px 9px;font-size:12px" onclick="speakWord('${w.id}')">🔊</button>${w.family?` <span class="badge family">${familyCount(w.family)>=2?'词族':'候选词族'} ${esc(w.family)}</span>`:''}</div><div>${esc(w.zh)}</div><div class="small">${esc(w.note||'')}${(()=>{let ls=linkedStructuresForWord(w.id);return ls.length?`<br>固定搭配：${ls.slice(0,3).map(s=>`<b>${esc(s.title)}</b>${s.priority==='key'?' ★':''}${s.replaceE2Z?' ↔':''}`).join('；')}${ls.length>3?` 等${ls.length}条`:''}`:''})()}<br>近5次正确/慢：${pct(h.length?ok.length/h.length:NaN)} · 有效平均 ${isFinite(r)?r.toFixed(1)+'s':'—'}</div><div class="masteryGrid"><div><label>英→中状态</label><select class="miniSelect" onchange="setMastery('${w.id}','e2z',this.value)">${masteryOptions(w.mastery.e2z)}</select><div class="small">复查：${dueText(w.review.e2z.due)}</div></div><div><label>中→英状态</label><select class="miniSelect" onchange="setMastery('${w.id}','z2e',this.value)">${masteryOptions(w.mastery.z2e)}</select><div class="small">复查：${dueText(w.review.z2e.due)}</div></div></div><div class="wordActions"><button class="selectBtn ${onE?'on':'gray'}" onclick="togglePlanWord('${w.id}','e2z')">${onE?'✓ 英→中':'＋ 英→中'}</button><button class="selectBtn ${onZ?'on':'gray'}" onclick="togglePlanWord('${w.id}','z2e')">${onZ?'✓ 中→英':'＋ 中→英'}</button><button class="soft selectBtn" onclick="showWordHistory('${w.id}')">测试记录</button><button class="primary selectBtn" onclick="openWordEditor('${w.id}')">编辑单词</button><button class="purple selectBtn" onclick="editFamily('${w.id}')">编辑词族</button><button class="bad selectBtn" onclick="deleteWord('${w.id}')">删除</button></div></div><div>${masteryBadge(w.mastery.e2z)}<div style="height:5px"></div>${masteryBadge(w.mastery.z2e)}</div></div>`}).join('');renderFamilies()}
+function nceContextHtml(record) {
+  return (record.learningContexts||[]).filter(c=>c.source==='New Concept English').map(c=>
+    '<div class="small">'+esc('新概念英语 '+c.bookKey+' Lesson '+c.lessonKey+' · '+c.sentenceEn+' · '+c.recordedAt)+'</div>'
+  ).join('');
+}
+function renderWords(){if(!planDate.value)planDate.value=localDateKey();let sp=smartPlanSummary();if(typeof smartPlanInfo!=='undefined'&&smartPlanInfo)smartPlanInfo.innerHTML=`今天待测：英→中独立单词 <b>${sp.e.length}</b> 个，固定搭配 <b>${sp.s.length}</b> 个，中→英单词 <b>${sp.z.length}</b> 个；今日已选总任务 ${sp.eTotal+sp.sTotal+sp.zTotal}/${SMART_TOTAL}。${sp.eBack+sp.sBack+sp.zBack?`另有 ${sp.eBack+sp.sBack+sp.zBack} 个到期任务自动顺延。`:''}`;let d=planDate.value,eIds=planIds(d,'e2z'),zIds=planIds(d,'z2e'),eSet=new Set(eIds),zSet=new Set(zIds),ePicked=planWords(d,'e2z'),zPicked=planWords(d,'z2e');planCountE2Z.textContent=`英→中：已选 ${ePicked.length} 个`;planCountZ2E.textContent=`中→英：已选 ${zPicked.length} 个`;planPreviewE2Z.textContent=ePicked.length?'英→中范围：'+ePicked.map(w=>w.en).join('、'):'英→中：当天还没有选择测试词。';planPreviewZ2E.textContent=zPicked.length?'中→英范围：'+zPicked.map(w=>w.en).join('、'):'中→英：当天还没有选择测试词。';let q=(search.value||'').toLowerCase(),a=state.words.filter(w=>!q||w.en.toLowerCase().includes(q)||w.zh.includes(q)||(w.family||'').includes(q)||(w.pos||'').toLowerCase().includes(q));wordList.innerHTML=a.map(w=>{let h=w.history.slice(-5),ok=h.filter(x=>effectiveResult(x)!=='wrong'),r=avg(ok.map(effectiveRt)),onE=eSet.has(w.id),onZ=zSet.has(w.id);return`<div class="listItem"><div><div><b style="font-size:18px">${esc(w.en)}</b> <button class="soft" style="padding:5px 9px;font-size:12px" onclick="speakWord('${w.id}')">🔊</button>${w.family?` <span class="badge family">${familyCount(w.family)>=2?'词族':'候选词族'} ${esc(w.family)}</span>`:''}</div><div>${esc(w.zh)}</div><div class="small">${esc(w.note||'')}${nceContextHtml(w)}${(()=>{let ls=linkedStructuresForWord(w.id);return ls.length?`<br>固定搭配：${ls.slice(0,3).map(s=>`<b>${esc(s.title)}</b>${s.priority==='key'?' ★':''}${s.replaceE2Z?' ↔':''}`).join('；')}${ls.length>3?` 等${ls.length}条`:''}`:''})()}<br>近5次正确/慢：${pct(h.length?ok.length/h.length:NaN)} · 有效平均 ${isFinite(r)?r.toFixed(1)+'s':'—'}</div><div class="masteryGrid"><div><label>英→中状态</label><select class="miniSelect" onchange="setMastery('${w.id}','e2z',this.value)">${masteryOptions(w.mastery.e2z)}</select><div class="small">复查：${dueText(w.review.e2z.due)}</div></div><div><label>中→英状态</label><select class="miniSelect" onchange="setMastery('${w.id}','z2e',this.value)">${masteryOptions(w.mastery.z2e)}</select><div class="small">复查：${dueText(w.review.z2e.due)}</div></div></div><div class="wordActions"><button class="selectBtn ${onE?'on':'gray'}" onclick="togglePlanWord('${w.id}','e2z')">${onE?'✓ 英→中':'＋ 英→中'}</button><button class="selectBtn ${onZ?'on':'gray'}" onclick="togglePlanWord('${w.id}','z2e')">${onZ?'✓ 中→英':'＋ 中→英'}</button><button class="soft selectBtn" onclick="showWordHistory('${w.id}')">测试记录</button><button class="primary selectBtn" onclick="openWordEditor('${w.id}')">编辑单词</button><button class="purple selectBtn" onclick="editFamily('${w.id}')">编辑词族</button><button class="bad selectBtn" onclick="deleteWord('${w.id}')">删除</button></div></div><div>${masteryBadge(w.mastery.e2z)}<div style="height:5px"></div>${masteryBadge(w.mastery.z2e)}</div></div>`}).join('');renderFamilies()}
 function masteryOptions(v){return[['mastered','已掌握'],['unstable','认识但不稳定'],['unmastered','未掌握']].map(x=>`<option value="${x[0]}" ${x[0]===v?'selected':''}>${x[1]}</option>`).join('')}
 function renderFamilies(){let m={};state.words.forEach(w=>{let f=normWord(w.family);if(f){(m[f]||(m[f]=[])).push(w)}});let all=Object.keys(m).sort(),keys=all.filter(k=>m[k].length>=2),hidden=all.length-keys.length;familyList.innerHTML=keys.length?keys.map(k=>`<div class="familyBox"><div class="familyHead"><b>${esc(k)}</b><span class="pill">本族 ${m[k].length} 个词</span></div>${m[k].sort((a,b)=>a.en.localeCompare(b.en)).map(w=>`<div class="familyMember"><b>${esc(w.en)}</b><div class="small">${esc(w.zh)}</div></div>`).join('')}</div>`).join('')+(hidden?`<div class="small">另有 ${hidden} 个单成员候选词族已隐藏；等出现第二个真实词形后会自动显示。</div>`:''):`<div class="sub">目前还没有包含 2 个以上真实词条的词族。单成员候选词族会先在后台保留，等第二个词形出现后自动显示。</div>`}
 function speakWord(id){let w=wordById(id);if(!w)return;let u=new SpeechSynthesisUtterance(w.en);u.lang=state.settings.voiceLang;u.rate=state.settings.voiceRate;speechSynthesis.cancel();speechSynthesis.speak(u)}
@@ -1209,7 +1280,7 @@ function renderStructureWordSelect(){if(typeof newStructureWord==='undefined'||!
 function editStructure(id){let s=structureById(id);if(!s)return;let en=prompt('英文固定搭配：',s.title);if(en===null)return;en=en.trim();if(!en)return alert('英文搭配不能为空。');if(state.structures.some(x=>x.id!==id&&normWord(x.title)===normWord(en)))return alert('搭配库里已经存在相同搭配。');let zh=prompt('中文意思：',s.zh);if(zh===null)return;zh=zh.trim();if(!zh)return alert('中文意思不能为空。');let example=prompt('例句（可留空，不参与判分）：',s.example||'');if(example===null)return;let old=s.title;s.title=en;s.zh=zh;s.example=example.trim();if(old!==en){state.tests.forEach(t=>{if(t.itemType==='structure'&&t.structureId===id)t.en=en});(s.history||[]).forEach(t=>t.en=en)}save();renderStructures();renderHistory();renderHome()}
 function deleteStructure(id){let s=structureById(id);if(!s)return;let n=state.tests.filter(t=>t.itemType==='structure'&&t.structureId===id).length;if(!confirm(`确定删除固定搭配 “${s.title}” 吗？${n?`\n\n同时会删除 ${n} 条相关测试记录。`:''}`))return;try{requireLocalSafetyBackup('pet_checkin_v1_backup_pre_structure_delete_',state)}catch(e){alert(e.message);return}rememberCloudDeletions({words:[],structures:[id],tests:state.tests.filter(t=>t.itemType==='structure'&&t.structureId===id).map(t=>t.id)});state.tests=state.tests.filter(t=>!(t.itemType==='structure'&&t.structureId===id));for(const d of Object.keys(state.smartPlans||{})){let p=state.smartPlans[d]||{};p.structures=(p.structures||[]).filter(x=>x!==id)}state.structures=state.structures.filter(x=>x.id!==id);save();renderStructures();renderWords();renderHistory();renderHome();syncTestSourceUI()}
 function testStructureNow(id){let s=structureById(id);if(!s)return;session=[structureTestItem(s)];showSecById('test');currentMode='e2z';mode.value='e2z';cur=-1;records=[];result.classList.add('hidden');testCard.classList.remove('hidden');nextQ()}
-function renderStructures(){renderStructureWordSelect();let total=state.structures.length,due=dueStructures().length,key=state.structures.filter(s=>s.priority==='key').length,repl=state.structures.filter(s=>s.replaceE2Z&&s.linkedWordId).length,mastered=state.structures.filter(s=>s.mastery==='mastered').length,unstable=state.structures.filter(s=>s.mastery==='unstable').length,unmastered=state.structures.filter(s=>s.mastery==='unmastered').length,sp=smartPlanSummary();if(typeof structureSummary!=='undefined'&&structureSummary)structureSummary.innerHTML=`搭配总数 <b>${total}</b>｜重点/易考 <b>${key}</b>｜可替代单词 <b>${repl}</b>｜今天到期 <b>${due}</b><br><span class="small">今日测试红点还剩搭配 <b>${sp.s.length}</b> 个。搭配答对后，如勾选“替代”，会同时推进关联单词的英→中复习周期。</span>`;structureList.innerHTML=state.structures.length?state.structures.map(s=>{let h=(s.history||[]).slice(-5),ok=h.filter(x=>effectiveResult(x)!=='wrong'),r=avg(ok.map(effectiveRt)),w=s.linkedWordId?wordById(s.linkedWordId):null;return`<div class="listItem"><div><div><b style="font-size:17px">${esc(s.title)}</b> ${s.priority==='key'?'<span class="badge unmastered">重点/易考</span>':'<span class="badge family">普通搭配</span>'} ${masteryBadge(s.mastery)}</div><div>${esc(s.zh)}</div><div class="small">${w?`关联单词：<b>${esc(w.en)}</b>${s.replaceE2Z?' · <b>可替代英→中</b>':''}<br>`:''}${esc(s.example||'')}<br>下次测试：${dueText(s.review.due)} · 近5次正确/慢：${pct(h.length?ok.length/h.length:NaN)} · 有效平均 ${isFinite(r)?r.toFixed(1)+'s':'—'}</div><div class="wordActions"><button class="soft selectBtn" onclick="testStructureNow('${s.id}')">单独测一次</button><button class="primary selectBtn" onclick="editStructure('${s.id}')">编辑文字</button><button class="purple selectBtn" onclick="relinkStructure('${s.id}')">${w?'改关联':'关联单词'}</button><button class="gray selectBtn" onclick="toggleStructureKey('${s.id}')">${s.priority==='key'?'取消重点':'标记重点'}</button><button class="${s.replaceE2Z?'good':'gray'} selectBtn" onclick="toggleStructureReplace('${s.id}')">${s.replaceE2Z?'✓ 替代单词':'设为可替代'}</button><button class="bad selectBtn" onclick="deleteStructure('${s.id}')">删除</button></div></div></div>`}).join(''):'<div class="sub">还没有固定搭配。家长录入后，软件会自动安排进“测试”红点。</div>'}
+function renderStructures(){renderStructureWordSelect();let total=state.structures.length,due=dueStructures().length,key=state.structures.filter(s=>s.priority==='key').length,repl=state.structures.filter(s=>s.replaceE2Z&&s.linkedWordId).length,mastered=state.structures.filter(s=>s.mastery==='mastered').length,unstable=state.structures.filter(s=>s.mastery==='unstable').length,unmastered=state.structures.filter(s=>s.mastery==='unmastered').length,sp=smartPlanSummary();if(typeof structureSummary!=='undefined'&&structureSummary)structureSummary.innerHTML=`搭配总数 <b>${total}</b>｜重点/易考 <b>${key}</b>｜可替代单词 <b>${repl}</b>｜今天到期 <b>${due}</b><br><span class="small">今日测试红点还剩搭配 <b>${sp.s.length}</b> 个。搭配答对后，如勾选“替代”，会同时推进关联单词的英→中复习周期。</span>`;structureList.innerHTML=state.structures.length?state.structures.map(s=>{let h=(s.history||[]).slice(-5),ok=h.filter(x=>effectiveResult(x)!=='wrong'),r=avg(ok.map(effectiveRt)),w=s.linkedWordId?wordById(s.linkedWordId):null;return`<div class="listItem"><div><div><b style="font-size:17px">${esc(s.title)}</b> ${s.priority==='key'?'<span class="badge unmastered">重点/易考</span>':'<span class="badge family">普通搭配</span>'} ${masteryBadge(s.mastery)}</div><div>${esc(s.zh)}</div><div class="small">${w?`关联单词：<b>${esc(w.en)}</b>${s.replaceE2Z?' · <b>可替代英→中</b>':''}<br>`:''}${esc(s.example||'')}${nceContextHtml(s)}<br>下次测试：${dueText(s.review.due)} · 近5次正确/慢：${pct(h.length?ok.length/h.length:NaN)} · 有效平均 ${isFinite(r)?r.toFixed(1)+'s':'—'}</div><div class="wordActions"><button class="soft selectBtn" onclick="testStructureNow('${s.id}')">单独测一次</button><button class="primary selectBtn" onclick="editStructure('${s.id}')">编辑文字</button><button class="purple selectBtn" onclick="relinkStructure('${s.id}')">${w?'改关联':'关联单词'}</button><button class="gray selectBtn" onclick="toggleStructureKey('${s.id}')">${s.priority==='key'?'取消重点':'标记重点'}</button><button class="${s.replaceE2Z?'good':'gray'} selectBtn" onclick="toggleStructureReplace('${s.id}')">${s.replaceE2Z?'✓ 替代单词':'设为可替代'}</button><button class="bad selectBtn" onclick="deleteStructure('${s.id}')">删除</button></div></div></div>`}).join(''):'<div class="sub">还没有固定搭配。家长录入后，软件会自动安排进“测试”红点。</div>'}
 function addWord(){let en=newEn.value.trim(),zh=newZh.value.trim(),collEn=(newLinkedStructureEn?.value||'').trim(),collZh=(newLinkedStructureZh?.value||'').trim();if(!en||!zh)return alert('请填写英文和中文意思');if((collEn&&!collZh)||(!collEn&&collZh))return alert('固定搭配如果要录入，请把英文搭配和中文意思都填写完整。');if(state.words.some(w=>normWord(w.en)===normWord(en)))return alert('词汇池里已经有 “'+en+'” 了，可以直接编辑原词条。');if(collEn&&state.structures.some(s=>normWord(s.title)===normWord(collEn)))return alert('搭配库里已经有 “'+collEn+'” 了，请到“搭配”页关联现有条目。');let manual=normWord(newFamily.value),family=manual,g=manual?null:suggestFamily(en);if(!manual&&g){let msg=g.existing?`检测到 “${en}” 可能属于已有词族 “${g.root}”。
 
 是否加入这个词族？`:`检测到 “${en}” 可能属于新的 “${g.root}” 词族。
@@ -3446,7 +3517,7 @@ renderAll();
 document.querySelectorAll('.app>.section').forEach(x=>{let on=x.id==='home';x.hidden=!on;x.classList.toggle('active',on)});
 if(cloudIsEnabled())setTimeout(()=>cloudSmartSync(false),600);
 if(bootRecoveryReport&& !sessionStorage.getItem('pet031_recovery_notice')){sessionStorage.setItem('pet031_recovery_notice','1');let r=bootRecoveryReport;setTimeout(()=>alert(r.fallback?'检测到旧数据迁移异常，已优先从升级前快照恢复，并保留异常原始数据副本。请到“词汇”和“记录”页核对。':`已自动检查升级前快照并补回缺失数据：${r.words||0} 个词、${r.tests||0} 条测试记录、${r.plans||0} 个清单项目。`),150)}
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./service-worker.js?v=lucas-pet-0.5.13.9-sync-r15',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register(nceWorkerUrl,{updateViaCache:'none'}).catch(()=>{});
 </script>
 <script>
 (() => {
@@ -4019,5 +4090,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  function init(){if(!el('petAiDailyTrial'))return;ensureVocabModal();slot()?.addEventListener('click',onWordTokenClick);slot()?.addEventListener('keydown',onWordTokenKeydown);el('petAiDailyLoad').onclick=load;}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
+</script>
+<script>
+setNcePilot(localStorage.getItem('wordloop:nce:pilot')==='1');
 </script>
 </body></html>
