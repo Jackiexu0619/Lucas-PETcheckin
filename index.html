@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1477ef">
-<title>Lucas PET v0.5.14.3 新概念家庭试点</title>
+<title>Lucas PET v0.5.14.4 新概念家庭试点</title>
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{--bg:#f5f7fb;--card:#fff;--ink:#172033;--muted:#6b7280;--line:#e5e9f2;--blue:#2563eb;--soft:#eaf2ff;--good:#198754;--warn:#b97900;--bad:#c0392b;--purple:#7c3aed}
@@ -292,13 +292,13 @@ body{background:
       <div class="brandMark">L</div>
       <div><div class="brandName">Lucas <span>PET</span></div><div class="brandSub">每天一点，向 B2 稳稳前进</div></div>
     </div>
-    <span class="versionPill">v0.5.14.3</span>
+    <span class="versionPill">v0.5.14.4</span>
   </div>
 
   <div id="nceLessonProgress" class="small" style="margin-bottom:12px"></div>
 
   <script>
-    const nceWorkerUrl = new URL('./service-worker.js?v=lucas-pet-0.5.14.3-nce-r20', location.href).href;
+    const nceWorkerUrl = new URL('./service-worker.js?v=lucas-pet-0.5.14.4-nce-r21', location.href).href;
     let nceBridgePromise;
     function setNcePilot(enabled){
       try{if(enabled)localStorage.setItem('wordloop:nce:pilot','1');else localStorage.removeItem('wordloop:nce:pilot')}catch(e){if(enabled){alert('无法保存试点设置');enabled=false}}
@@ -597,7 +597,7 @@ const CLOUD_ENDPOINT_PREF_STORAGE='pet_checkin_cloud_endpoint_pref';
 const CLOUD_KEY_STORAGE='pet_checkin_cloud_recovery_key';
 const CLOUD_ENABLED_STORAGE='pet_checkin_cloud_enabled';
 const CLOUD_META_STORAGE='pet_checkin_cloud_meta';
-const APP_VERSION='0.5.14.3';
+const APP_VERSION='0.5.14.4';
 document.querySelector('.versionPill')?.replaceChildren('v'+APP_VERSION);
 let cloudTimer=null,cloudBusy=false,cloudQueued=false,cloudSuppressPush=false,cloudConflictState=null;
 const ROLLING_BACKUP_PREFIXES=[
@@ -3399,6 +3399,27 @@ const skillDateInput=document.getElementById('skillDate');if(skillDateInput)skil
 const CATCHUP_START='2026-12-24', CATCHUP_END='2027-01-13';
 const CATCHUP_REVIEW={fresh:4,weak:8,maintenance:8};
 const CATCHUP_TEST={first:8,second:4,weak:6,maintenance:2};
+const CATCHUP_TEST_TRIAL={first:6,second:4,weak:8,maintenance:2};
+const CATCHUP_TRIAL_START='2027-01-02', CATCHUP_TRIAL_DAYS=5;
+// Use actual completed formal-test days. A tagged answer identifies a trial day;
+// dates without a trial answer (including pre-release or missed days) do not count.
+function catchupTrialCompletedDays(dateKey){
+  const days=new Map();
+  for(const t of state.tests){
+    if(!Number.isFinite(+t.ts))continue;
+    const day=localDateKey(new Date(+t.ts));
+    if(day<CATCHUP_TRIAL_START||day>=dateKey||!catchupActive(day))continue;
+    const count=days.get(day)||{total:0,trial:false};
+    count.total++;count.trial=count.trial||t.catchupQuotaTrial===true;days.set(day,count)
+  }
+  return [...days.values()].filter(d=>d.trial&&d.total>=V057_TEST_DAILY_LIMIT).length
+}
+function catchupTrialActive(dateKey){
+  if(dateKey<CATCHUP_TRIAL_START||!catchupActive(dateKey)||catchupTrialCompletedDays(dateKey)>=CATCHUP_TRIAL_DAYS)return false;
+  const today=state.tests.filter(t=>Number.isFinite(+t.ts)&&localDateKey(new Date(+t.ts))===dateKey);
+  return !today.length||today.some(t=>t.catchupQuotaTrial===true)
+}
+function catchupTestQuota(dateKey){return catchupTrialActive(dateKey)?CATCHUP_TEST_TRIAL:CATCHUP_TEST}
 function catchupActive(dateKey=localDateKey()){return dateKey>=CATCHUP_START&&dateKey<=CATCHUP_END}
 function catchupMastered(w){return w.mastery?.e2z==='mastered'&&w.mastery?.z2e==='mastered'}
 function catchupReviewGroup(w,dateKey){
@@ -3475,7 +3496,7 @@ v059FirstLearningTasks=function(dateKey=localDateKey()){
 const catchupOldSmartPlan=refreshSmartPlan;
 refreshSmartPlan=function(dateKey=localDateKey()){
   if(!catchupActive(dateKey))return catchupOldSmartPlan(dateKey);
-  let slots=testRemainingBudget(dateKey),done=catchupTestDone(dateKey);
+  let slots=testRemainingBudget(dateKey),done=catchupTestDone(dateKey),quota=catchupTestQuota(dateKey);
   let p={e2z:[],z2e:[],structures:[],firstLearning:[],catchupCategories:{},generatedAt:Date.now()};
   state.smartPlans[dateKey]=p;
   if(slots<=0)return p;
@@ -3500,7 +3521,7 @@ refreshSmartPlan=function(dateKey=localDateKey()){
   }
   function take(list,k,n){for(const t of list){if(!slots||n<=0)break;if(add(t,k))n--}}
   let lists={first,second,weak,maintenance};
-  for(const k of ['first','second','weak','maintenance'])take(lists[k],k,Math.max(0,CATCHUP_TEST[k]-done[k]));
+  for(const k of ['first','second','weak','maintenance'])take(lists[k],k,Math.max(0,quota[k]-done[k]));
   for(const k of ['first','second','weak','maintenance'])take(lists[k],k,slots);
   if(slots>0){
     let testedS=testedStructureIdsOnDate(dateKey),extras=structureCandidates_v058_base(dateKey).filter(s=>!testedS.has(s.id)&&!blockedStruct.has(s.id)&&(!s.linkedWordId||!selected.has(s.linkedWordId)));
@@ -3523,13 +3544,15 @@ commitRecord=function(rec){
   let item=session?.[cur];
   if(catchupActive(localDateKey(new Date(rec.ts||Date.now())))&&item?._catchupCategory&&
     (rec.itemType==='structure'?rec.structureId===item.structureId:rec.wordId===item.wordId&&rec.mode===item._testMode)){
-    rec.catchupCategory=item._catchupCategory
+    rec.catchupCategory=item._catchupCategory;
+    if(catchupTrialActive(localDateKey(new Date(rec.ts||Date.now()))))rec.catchupQuotaTrial=true
   }
   return catchupOldCommitRecord(rec)
 };
 function catchupStatusHtml(dateKey=localDateKey()){
-  let r=catchupReviewDone(dateKey),t=catchupTestDone(dateKey);
-  return '<div class="notice" style="margin-top:8px"><b>21天积压消化计划</b>（12/24–1/13）<br>Review：新词 '+r.fresh+'/4 · 薄弱 '+r.weak+'/8 · 维护 '+r.maintenance+'/8<br>Test：首测 '+t.first+'/8 · 补方向 '+t.second+'/4 · 薄弱 '+t.weak+'/6 · 维护 '+t.maintenance+'/2<br><span class="small">同词当天不重复复习和测试；类别不足时把空余名额给其他到期词。</span></div>'
+  let r=catchupReviewDone(dateKey),t=catchupTestDone(dateKey),quota=catchupTestQuota(dateKey);
+  let trial=catchupTrialActive(dateKey)?'（试行第 ' +(catchupTrialCompletedDays(dateKey)+1)+'/5 个学习日）':(catchupTrialCompletedDays(dateKey)>=CATCHUP_TRIAL_DAYS?'（试行已结束）':'');
+  return '<div class="notice" style="margin-top:8px"><b>21天积压消化计划</b>（12/24–1/13）<br>Review：新词 '+r.fresh+'/4 · 薄弱 '+r.weak+'/8 · 维护 '+r.maintenance+'/8<br>Test'+trial+'：首测 '+t.first+'/'+quota.first+' · 补方向 '+t.second+'/'+quota.second+' · 薄弱 '+t.weak+'/'+quota.weak+' · 维护 '+t.maintenance+'/'+quota.maintenance+'<br><span class="small">同词当天不重复复习和测试；类别不足时把空余名额给其他到期词。</span></div>'
 }
 const catchupOldRenderHome=renderHome;
 renderHome=function(){catchupOldRenderHome();if(catchupActive())document.getElementById('reviewPreview')?.insertAdjacentHTML('beforeend',catchupStatusHtml())};
